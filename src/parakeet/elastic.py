@@ -38,8 +38,14 @@ theta^-4 tail, so the cross-section there is underestimated
 Rutherford form (Egerton, Electron Energy-Loss Spectroscopy in the Electron
 Microscope, 3rd edn, sec. 3.1), the analytic check.
 
+A material may carry an MD/IAM ratio table (`ratio_table`, from the
+material's sq_ratio setting): R(q) then multiplies the independent-atom
+dsigma/dq, and the missing cross-sections are integrated numerically. Without
+a table nothing changes.
+
 Stated approximations: atoms scatter independently (S(q) = 1; the
-intermolecular structure factor and bonding are left out); the part inside
+intermolecular structure factor and bonding are left out), except where a
+ratio table is given; the part inside
 the grid is taken to be what the material's random field already draws, which
 holds for a texture calibrated to the material (the water presets) and not
 for a placeholder; scattering is single and kinematic, and losses multiply.
@@ -61,6 +67,8 @@ __all__ = [
     "tail_fraction",
     "band_rings",
     "halo",
+    "ratio_table",
+    "RatioTable",
     "MODELS",
 ]
 
@@ -225,7 +233,7 @@ def _windowed_part(element, lam, g, q_lo, q_hi, pixel_size, model, n=256):
 
 
 def missing_cross_sections(
-    number_density, energy_kev, pixel_size, q_acc=np.inf, model="iam"
+    number_density, energy_kev, pixel_size, q_acc=np.inf, model="iam", ratio=None
 ):
     """
     The inverse mean free paths (1/A) of the elastic scattering a band-limited
@@ -238,6 +246,8 @@ def missing_cross_sections(
         pixel_size: The simulation's grid spacing (A)
         q_acc: The aperture's acceptance beta / lambda (1/A); inf with none
         model: "iam" or "lenz"
+        ratio: An MD/IAM ratio table (`RatioTable`) multiplying the
+            independent-atom dsigma/dq; None (the default) for independent atoms
 
     Returns:
         (mu_lost, mu_band): 1/lambda for scattering beyond q_acc and below it
@@ -247,6 +257,8 @@ def missing_cross_sections(
         raise ValueError("elastic model must be one of %s" % (MODELS,))
     if not q_acc > 0:
         raise ValueError("the aperture's acceptance must be positive")
+    if ratio is not None:
+        return _missing_with_ratio(number_density, energy_kev, pixel_size, q_acc, model, ratio)
     lam = wavelength(energy_kev)
     g = gamma(energy_kev)
     closed = _iam_closed if model == "iam" else _lenz_closed
@@ -303,6 +315,7 @@ def band_rings(
     model="iam",
     n=4000,
     keep=1 - 1e-5,
+    ratio=None,
 ):
     """
     Where the band's electrons land: the scattering the aperture passes but
@@ -323,6 +336,8 @@ def band_rings(
         n: The number of q samples
         keep: The share of the band's weight to resolve; the rest, the far
             tail, is reported and treated as lost
+        ratio: An MD/IAM ratio table (`RatioTable`) multiplying dsigma/dq;
+            None (the default) for independent atoms
 
     Returns:
         (r, w, record): ring radii (A) and weights (1/A, summing to mu_band
@@ -342,8 +357,12 @@ def band_rings(
     dens = np.zeros_like(qc)
     for element, nd in number_density.items():
         dens += nd * _dsigma_dq(element, lam, g, qc, model)
+    if ratio is not None:
+        dens = dens * ratio(qc)
     w = dens * (1 - window(qc, pixel_size) ** 2) * dq
-    _, total = missing_cross_sections(number_density, energy_kev, pixel_size, q_acc, model)
+    _, total = missing_cross_sections(
+        number_density, energy_kev, pixel_size, q_acc, model, ratio=ratio
+    )
     if total <= 0 or w.sum() <= 0:
         return np.zeros(0), np.zeros(0), {"q": [q_lo, q_hi], "tail_share": 0.0}
     # Rescale the quadrature to the closed form, then cut the far tail
@@ -357,6 +376,207 @@ def band_rings(
         "tail_share": float(1 - w[:m].sum() / total),
     }
     return r, w[:m], record
+
+
+# ---------------------------------------------------------------------------
+# MD/IAM ratio tables (isotropic orientation)
+
+RATIO_AXES = ("x", "y", "z")
+
+# s = <sin^2 theta_n> for an isotropic material: R_eff is then the equal
+# three-axis mean of the projection entries
+ISOTROPIC_S = 2.0 / 3.0
+
+# A projection entry from a slab of thickness t is a pure q-perpendicular
+# section only for q >> 1/t; the table is trusted for q >= RATIO_Q_MIN_FACTOR / t
+RATIO_Q_MIN_FACTOR = 4.0
+
+# Gauss-Legendre points per interval between breakpoints (knots, q_N/2, q_N,
+# q_acc): R is linear there and dsigma (1 - W^2) smooth
+_RATIO_GL_POINTS = 8
+
+
+def _axis_function(q_knots, r_knots):
+    """R(q) of one axis: linear between knots, the first knot's value held
+    below it, 1 above the last (S -> 1 at large q)"""
+    qk = np.asarray(q_knots, dtype="float64")
+    rk = np.asarray(r_knots, dtype="float64")
+
+    def f(q):
+        return np.interp(np.asarray(q, dtype="float64"), qk, rk, left=rk[0], right=1.0)
+
+    return f
+
+
+def effective_ratio(e_x, e_y, e_z, s):
+    """
+    R_eff = E_z + s (E_xy - E_z), E_xy = (E_x + E_y) / 2, for projection
+    entries (axis a = slab normal = beam): E_z is the face-on spectrum and
+    E_x, E_y the edge-on ones; s = <sin^2 theta_n> over the material's volume
+    (2/3 isotropic). Equal entries give E_z exactly, whatever s
+
+    """
+    e_xy = 0.5 * (e_x + e_y)
+    return e_z + s * (e_xy - e_z)
+
+
+class RatioTable:
+    """
+    A material's MD/IAM ratio table: projection entries per axis (x, y in the
+    plane of a membrane, z its normal), q in 1/A (q = 1/d, no 2 pi). Called
+    with q, it returns R_eff(q) for its orientation weight s
+
+    """
+
+    def __init__(self, axes, dz_eff_A, s=ISOTROPIC_S, provenance=None):
+        missing = [a for a in RATIO_AXES if a not in axes]
+        if missing:
+            raise ValueError("ratio table: axes %s missing" % ", ".join(missing))
+        self.axes = {}
+        for a in RATIO_AXES:
+            q = np.asarray(axes[a]["q"], dtype="float64")
+            r = np.asarray(axes[a]["R"], dtype="float64")
+            if q.ndim != 1 or q.shape != r.shape or len(q) < 2:
+                raise ValueError("ratio table: axis %s needs q and R of one length >= 2" % a)
+            if not (np.all(np.isfinite(q)) and np.all(np.isfinite(r))):
+                raise ValueError("ratio table: axis %s has non-finite values" % a)
+            if q[0] <= 0 or np.any(np.diff(q) <= 0):
+                raise ValueError("ratio table: axis %s q must start above 0 and increase" % a)
+            if np.any(r < 0):
+                raise ValueError("ratio table: axis %s R must not be negative" % a)
+            self.axes[a] = (q, r)
+        self.dz_eff_A = {a: float(dz_eff_A[a]) for a in RATIO_AXES}
+        if min(self.dz_eff_A.values()) <= 0:
+            raise ValueError("ratio table: dz_eff_A must be positive")
+        self.s = float(s)
+        self.provenance = dict(provenance or {})
+        self._f = {a: _axis_function(*self.axes[a]) for a in RATIO_AXES}
+        self.q_min = RATIO_Q_MIN_FACTOR / min(self.dz_eff_A.values())
+        self.q_last = max(q[-1] for q, _ in self.axes.values())
+        self.knots = np.unique(np.concatenate([q for q, _ in self.axes.values()]))
+
+    def __call__(self, q):
+        return effective_ratio(self._f["x"](q), self._f["y"](q), self._f["z"](q), self.s)
+
+    def anisotropy(self, q):
+        """E_xy - E_z: how much s can move R_eff at q"""
+        return 0.5 * (self._f["x"](q) + self._f["y"](q)) - self._f["z"](q)
+
+    def record(self, number_density, energy_kev, pixel_size, q_acc, model="iam"):
+        """Provenance and the band-integrated effect of the table"""
+        qn = grid_q(pixel_size)
+        lo = 0.5 * qn
+        lost_r, band_r = _missing_with_ratio(number_density, energy_kev, pixel_size, q_acc, model, self)
+        lost_i, band_i = missing_cross_sections(number_density, energy_kev, pixel_size, q_acc, model)
+        hi_band = q_acc if np.isfinite(q_acc) else np.inf
+        aniso = _ratio_integral(
+            number_density, energy_kev, pixel_size, 0.0, hi_band, model, self.anisotropy, self
+        )
+        first = {a: float(self.axes[a][0][0]) for a in RATIO_AXES}
+        return {
+            "orientation_s": self.s,
+            "q_units": "inv_angstrom (q = 1/d)",
+            "entries": "projection",
+            "dz_eff_A": self.dz_eff_A,
+            "q_min": self.q_min,
+            "band_lower_edge_q": lo,
+            "band_below_q_min": bool(lo < self.q_min),
+            "first_knot_q": first,
+            "held_below_first_knot": {
+                a: [lo, q] for a, q in first.items() if q > lo
+            },
+            "last_knot_q": {a: float(self.axes[a][0][-1]) for a in RATIO_AXES},
+            "last_knot_R_minus_1": {a: float(self.axes[a][1][-1] - 1) for a in RATIO_AXES},
+            "band_ratio": band_r / band_i if band_i > 0 else None,
+            "lost_ratio": lost_r / lost_i if lost_i > 0 else None,
+            "band_anisotropy_xy_minus_z": aniso / band_i if band_i > 0 else None,
+            "iam_basis": "the ratio multiplies Table 4.3.2.2 (Peng) dsigma/dq; "
+            "its denominator is the IAM of the table's source",
+            "provenance": self.provenance,
+        }
+
+
+def ratio_table(setting, s=None):
+    """
+    A `RatioTable` from a material's sq_ratio setting (a dict, as the config
+    validates it). Only `orientation: isotropic` is supported so far
+
+    """
+    if setting is None:
+        return None
+    if setting.get("entries") != "projection":
+        raise ValueError("sq_ratio: entries must be 'projection'")
+    if setting.get("q_units") != "inv_angstrom":
+        raise ValueError("sq_ratio: q_units must be 'inv_angstrom' (q = 1/d)")
+    orientation = setting.get("orientation")
+    if orientation != "isotropic":
+        raise ValueError(
+            "sq_ratio: orientation %r is not supported yet (only isotropic; "
+            "region_normal needs per-region orientation weights)" % orientation
+        )
+    provenance = {
+        k: setting.get(k)
+        for k in ("file", "file_sha256", "phase", "uncertainty", "source")
+        if setting.get(k) is not None
+    }
+    provenance["orientation"] = orientation
+    return RatioTable(
+        setting["axes"], setting["dz_eff_A"], ISOTROPIC_S if s is None else s, provenance
+    )
+
+
+def _ratio_integral(number_density, energy_kev, pixel_size, q_lo, q_hi, model, func, table):
+    """
+    sum_el n_el int_{q_lo}^{q_hi} func(q) (1 - W(q)^2) dsigma_el/dq dq (1/A),
+    by Gauss-Legendre between breakpoints up to where the table ends; above
+    that func is taken as the table's value there (1) and the rest is the
+    closed form, W being 0 above q_N
+
+    """
+    if model != "iam":
+        raise ValueError("a ratio table multiplies the independent-atom model (iam) only")
+    lam = wavelength(energy_kev)
+    g = gamma(energy_kev)
+    qn = grid_q(pixel_size)
+    lo = max(q_lo, 0.5 * qn)  # 1 - W^2 = 0 below q_N/2
+    top = max(table.q_last, qn)  # beyond: W = 0 and R = 1
+    num_hi = min(q_hi, top)
+    total = 0.0
+    if num_hi > lo:
+        bp = np.concatenate([[lo, num_hi, 0.5 * qn, qn], table.knots])
+        if np.isfinite(q_hi):
+            bp = np.append(bp, q_hi)
+        bp = np.unique(bp[(bp >= lo) & (bp <= num_hi)])
+        x, w = np.polynomial.legendre.leggauss(_RATIO_GL_POINTS)
+        a, b = bp[:-1], bp[1:]
+        q = (0.5 * (b - a)[:, None] * x[None, :] + 0.5 * (b + a)[:, None]).ravel()
+        wq = (0.5 * (b - a)[:, None] * w[None, :]).ravel()
+        f = np.asarray(func(q), dtype="float64") * (1 - window(q, pixel_size) ** 2)
+        for element, n in number_density.items():
+            if n:
+                total += n * float(np.sum(wq * f * _dsigma_dq(element, lam, g, q, model)))
+    if q_hi > top:
+        tail = float(func(np.array([top * (1 + 1e-12)]))[0])  # 1 beyond the table
+        for element, n in number_density.items():
+            if n:
+                total += n * tail * _iam_closed(element, lam, g, max(lo, top), q_hi)
+    return total
+
+
+def _missing_with_ratio(number_density, energy_kev, pixel_size, q_acc, model, table):
+    """missing_cross_sections with a ratio table: (mu_lost, mu_band)"""
+    for element, n in number_density.items():
+        if n < 0:
+            raise ValueError("negative number density for %s" % element)
+    mu_lost = 0.0
+    if np.isfinite(q_acc):
+        mu_lost = _ratio_integral(
+            number_density, energy_kev, pixel_size, q_acc, np.inf, model, table, table
+        )
+    mu_band = _ratio_integral(
+        number_density, energy_kev, pixel_size, 0.0, q_acc, model, table, table
+    )
+    return mu_lost, mu_band
 
 
 def halo(source, pixel_size, r, w, anchor=None, field=None):

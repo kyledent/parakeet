@@ -17,6 +17,7 @@ from enum import Enum
 from pydantic import ConfigDict, BaseModel as PydanticBaseModel
 from pydantic import Field
 from pydantic import model_validator
+from typing import Any
 from typing import Dict
 from typing import List
 from typing import Literal
@@ -991,6 +992,114 @@ class IceParameters(BaseModel):
         return self
 
 
+class SqRatioAxis(BaseModel):
+    """One axis of an MD/IAM ratio table: R at knots q (1/A)"""
+
+    q: List[float] = Field(..., description="The knots (1/A, q = 1/d)")
+    R: List[float] = Field(..., description="MD/IAM at the knots")
+
+
+class SqRatio(BaseModel):
+    """
+    A material's MD/IAM ratio table for simulation.elastic_out
+    (parakeet.elastic.RatioTable): R(q) multiplies the independent-atom
+    dsigma/dq of the scattering the grid cannot hold. Given inline or as a
+    JSON file with the same fields; a field set in both must agree. The
+    convention fields are required, so a table in another convention is
+    refused rather than read wrongly
+
+    """
+
+    entries: Optional[Literal["projection"]] = Field(
+        None,
+        description=(
+            "What an axis entry is: projection, the 2D spectrum of slabs whose "
+            "normal is the axis (the beam), binned over q perpendicular to it. "
+            "Required"
+        ),
+    )
+
+    q_units: Optional[Literal["inv_angstrom"]] = Field(
+        None,
+        description="The q convention: inv_angstrom, q = 1/d (no 2 pi). Required",
+    )
+
+    orientation: Optional[Literal["isotropic", "region_normal"]] = Field(
+        None,
+        description=(
+            "isotropic: R_eff is the equal three-axis mean (s = 2/3); "
+            "region_normal: s from the scene's region normals (not available "
+            "yet). Required"
+        ),
+    )
+
+    file: Optional[str] = Field(None, description="A JSON file with these fields")
+
+    file_sha256: Optional[str] = Field(
+        None, description="Set when the file is read (provenance)"
+    )
+
+    axes: Optional[Dict[Literal["x", "y", "z"], SqRatioAxis]] = Field(
+        None, description="R(q) per axis; x, y in a membrane's plane, z its normal"
+    )
+
+    dz_eff_A: Optional[Dict[Literal["x", "y", "z"], float]] = Field(
+        None, description="The slab thickness each axis's entry came from (A)"
+    )
+
+    phase: Optional[Literal["glass", "liquid"]] = Field(None, description="The MD phase")
+
+    uncertainty: Optional[Dict[str, Any]] = Field(
+        None, description="e.g. the x-vs-y spread and the dz-pair spread"
+    )
+
+    source: Optional[Dict[str, Any]] = Field(
+        None, description="Where the table came from (directory, script, sha256, replica)"
+    )
+
+    @model_validator(mode="after")
+    def _load_and_check(self):
+        if self.file is not None:
+            import hashlib
+            import json
+
+            raw = open(self.file, "rb").read()
+            sha = hashlib.sha256(raw).hexdigest()
+            if self.file_sha256 is not None and self.file_sha256 != sha:
+                raise ValueError(
+                    "sq_ratio: %s has sha256 %s, not the %s given" % (self.file, sha, self.file_sha256)
+                )
+            self.file_sha256 = sha
+            table = json.loads(raw)
+            for key in ("entries", "q_units", "orientation", "axes", "dz_eff_A", "phase",
+                        "uncertainty", "source"):
+                if key not in table:
+                    continue
+                value = table[key]
+                if key == "axes":
+                    value = {a: SqRatioAxis(**v) for a, v in value.items()}
+                mine = getattr(self, key)
+                if mine is None:
+                    setattr(self, key, value)
+                elif mine != value:
+                    raise ValueError("sq_ratio: %s differs between the setting and %s" % (key, self.file))
+        for key in ("entries", "q_units", "orientation", "axes", "dz_eff_A"):
+            if getattr(self, key) is None:
+                raise ValueError("sq_ratio: %s is required" % key)
+        missing = [a for a in ("x", "y", "z") if a not in self.axes or a not in self.dz_eff_A]
+        if missing:
+            raise ValueError("sq_ratio: axes and dz_eff_A need x, y and z (missing %s)" % missing)
+        if self.orientation != "isotropic":
+            raise ValueError(
+                "sq_ratio: orientation region_normal is not available yet (isotropic only)"
+            )
+        import parakeet.elastic
+
+        # the same checks the engine makes, at load time
+        parakeet.elastic.ratio_table(self.model_dump())
+        return self
+
+
 class Material(IceParameters):
     """
     A material of the specimen's continuum, for sample.regions
@@ -1024,8 +1133,18 @@ class Material(IceParameters):
         ),
     )
 
+    sq_ratio: Optional[SqRatio] = Field(
+        None,
+        description=(
+            "An MD/IAM ratio table for simulation.elastic_out (SqRatio); None "
+            "(the default) for independent atoms. Needs number_density_A3"
+        ),
+    )
+
     @model_validator(mode="after")
     def _check_number_density(self):
+        if self.sq_ratio is not None and self.number_density_A3 is None:
+            raise ValueError("sq_ratio needs number_density_A3 (the IAM it multiplies)")
         if self.number_density_A3 is None:
             return self
         import parakeet.elastic

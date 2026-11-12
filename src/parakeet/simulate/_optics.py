@@ -228,8 +228,11 @@ class OpticsImageSimulator(object):
             "water": ice.get("number_density_A3")
             or parakeet.elastic.water_number_density(ice.get("density", 0.94))
         }
+        ratios = {}
         for name, m in (self.simulation.get("materials") or {}).items():
             densities[name] = m.get("number_density_A3")
+            # An MD/IAM ratio table, if the material has one (None: independent atoms)
+            ratios[name] = parakeet.elastic.ratio_table(m.get("sq_ratio"))
         paths = self.path_maps(index, margin)
         tau = np.zeros((detector.ny + 2 * margin, detector.nx + 2 * margin))
         constants = {}
@@ -240,9 +243,15 @@ class OpticsImageSimulator(object):
             if n is None:
                 uncovered.append(material)
                 continue
-            mu_lost, mu_band = parakeet.elastic.missing_cross_sections(
-                n, energy, detector.pixel_size, q_acc, settings["model"]
-            )
+            ratio = ratios.get(material)
+            if ratio is None:
+                mu_lost, mu_band = parakeet.elastic.missing_cross_sections(
+                    n, energy, detector.pixel_size, q_acc, settings["model"]
+                )
+            else:
+                mu_lost, mu_band = parakeet.elastic.missing_cross_sections(
+                    n, energy, detector.pixel_size, q_acc, settings["model"], ratio=ratio
+                )
             # The band is removed from the wave too; with the halo on it comes
             # back, displaced, as intensity
             mu = mu_lost + mu_band
@@ -259,7 +268,19 @@ class OpticsImageSimulator(object):
                     min(q_acc, parakeet.elastic.grid_q(detector.pixel_size)),
                     settings["model"],
                 ),
+                "sq_ratio": (
+                    "none (independent atoms)"
+                    if ratio is None
+                    else ratio.record(n, energy, detector.pixel_size, q_acc, settings["model"])
+                ),
             }
+            if ratio is not None and constants[material]["sq_ratio"]["band_below_q_min"]:
+                logger.warning(
+                    "elastic_out: %s's ratio table is trusted from q %.4f 1/A (4 / its "
+                    "thinnest slab), above the band's lower edge %.4f; below it the "
+                    "table's first value is held"
+                    % (material, ratio.q_min, constants[material]["sq_ratio"]["band_lower_edge_q"])
+                )
         if uncovered:
             logger.warning(
                 "elastic_out: no number_density_A3 for %s, so no elastic-out term "
@@ -282,7 +303,13 @@ class OpticsImageSimulator(object):
             "materials_without_composition": uncovered,
             "paths": "exact (every crossing traced; shared with zero_loss)",
             "approximations": [
-                "independent atoms beyond what the grid draws (S(q) = 1)",
+                "independent atoms beyond what the grid draws (S(q) = 1)"
+                + (
+                    ", except %s, whose MD/IAM ratio tables multiply it"
+                    % ", ".join(sorted(k for k, v in ratios.items() if v is not None))
+                    if any(v is not None for v in ratios.values())
+                    else ""
+                ),
                 "the material's random field taken to draw its own scattering "
                 "within the grid (W^2 dsigma below q_N)",
                 (
@@ -298,6 +325,7 @@ class OpticsImageSimulator(object):
             ],
         }
         self._elastic_bands = bands
+        self._elastic_ratios = {k: v for k, v in ratios.items() if v is not None}
         return tau, record
 
     def elastic_halo(self, index, intensity, tau, electron_fraction, defocus):
@@ -337,16 +365,30 @@ class OpticsImageSimulator(object):
             "grid": "field" if on_field else "canvas",
             "materials": {},
         }
+        ratios = getattr(self, "_elastic_ratios", {})
         for material, (band, n) in self._elastic_bands.items():
-            r, w, rings = parakeet.elastic.band_rings(
-                n,
-                energy,
-                detector.pixel_size,
-                q_acc,
-                defocus,
-                c_30_A,
-                self.simulation["elastic_out"]["model"],
-            )
+            ratio = ratios.get(material)
+            if ratio is None:
+                r, w, rings = parakeet.elastic.band_rings(
+                    n,
+                    energy,
+                    detector.pixel_size,
+                    q_acc,
+                    defocus,
+                    c_30_A,
+                    self.simulation["elastic_out"]["model"],
+                )
+            else:
+                r, w, rings = parakeet.elastic.band_rings(
+                    n,
+                    energy,
+                    detector.pixel_size,
+                    q_acc,
+                    defocus,
+                    c_30_A,
+                    self.simulation["elastic_out"]["model"],
+                    ratio=ratio,
+                )
             if on_field:
                 h, info = parakeet.elastic.halo(
                     share * band,
