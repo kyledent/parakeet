@@ -17,6 +17,7 @@ from enum import Enum
 from pydantic import ConfigDict, BaseModel as PydanticBaseModel
 from pydantic import Field
 from typing import List
+from typing import Literal
 from typing import Optional
 from typing import Tuple
 from typing import Union
@@ -843,6 +844,17 @@ class Simulation(BaseModel):
     margin: int = Field(100, description="The margin around the image")
 
     padding: int = Field(100, description="Additional padding")
+
+    precision: Literal["float", "double"] = Field(
+        "float",
+        description=(
+            "The multislice engine's floating-point precision. 'float' (the "
+            "default, as before) accumulates round-off over many slices: for "
+            "thousands of slices the exit wave's norm can drift by ~1e-3 "
+            "depending on the grid. 'double' removes that drift at about "
+            "1.3-2.2x the exit wave's run time"
+        ),
+    )
 
     division_thickness: int = Field(100, description="Deprecated")
 
