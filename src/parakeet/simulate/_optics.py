@@ -155,6 +155,72 @@ class OpticsImageSimulator(object):
         self._path_maps = ((index, margin), maps)
         return maps
 
+    def orientation_weights(self, index, margin, materials):
+        """
+        s = <sin^2 theta_n> of each material over its volume in the image
+        columns of frame index, margin included
+        (parakeet.sample._regions.orientation_weight): rays along the beam, one
+        per cell of orientation_weight_stride pixels, placed as the path maps
+        place theirs. Cached per frame
+
+        """
+        materials = sorted(materials)
+        key = (index, margin, tuple(materials))
+        cache = getattr(self, "_orientation_weights", None)
+        if cache is not None and cache[0] == key:
+            return cache[1]
+        from scipy.spatial.transform import Rotation
+
+        import parakeet.config
+        import parakeet.sample._new
+        import parakeet.sample._regions
+
+        document = parakeet.sample._new.regions_document(
+            parakeet.config.SampleRegions(**self.sample["regions"])
+        )
+        medium, regions = parakeet.sample._regions.parse(document)
+        if medium in materials:
+            raise ValueError(
+                "sq_ratio: %s is the regions' medium, which has no membrane normal; "
+                "orientation region_normal needs it in regions" % medium
+            )
+        detector = self.microscope.detector
+        stride = int(self.simulation.get("orientation_weight_stride") or 8)
+        n_gl = parakeet.sample._regions.ORIENTATION_GL_POINTS
+
+        def cells(n):
+            # cells of stride pixels over pixels 0 .. n - 1 (pixel k spans
+            # k -/+ 1/2): their centres and widths, in pixels
+            e = np.minimum(np.arange(0, n + stride, stride), n) - 0.5
+            e = np.unique(e)
+            return 0.5 * (e[:-1] + e[1:]), np.diff(e)
+
+        cx, wx = cells(detector.nx + 2 * margin)
+        cy, wy = cells(detector.ny + 2 * margin)
+        px, py = np.meshgrid(cx, cy)
+        area = np.outer(wy, wx).ravel() * detector.pixel_size**2
+        sx = detector.origin[0] + (px.ravel() - margin) * detector.pixel_size
+        sy = detector.origin[1] + (py.ravel() - margin) * detector.pixel_size
+        rot = Rotation.from_rotvec(self.scan.orientation[index])
+        centre = np.asarray(self.sample["centre"], dtype="float64")
+        position = np.asarray(self.scan.position[index], dtype="float64")
+        lab0 = np.stack([sx, sy, np.zeros(len(sx))], axis=1)
+        p0 = rot.inv().apply(lab0 + position - centre) + centre
+        beam = rot.inv().apply([0.0, 0.0, 1.0])
+        weights = parakeet.sample._regions.orientation_weight(
+            regions, materials, p0, beam, area, n_gl=n_gl
+        )
+        for m, v in weights.items():
+            v.update(
+                method="rays along the beam over the image columns, margin included",
+                stride_px=stride,
+                n_gl=n_gl,
+                n_rays=int(len(p0)),
+                beam_in_sample=[float(b) for b in beam],
+            )
+        self._orientation_weights = (key, weights)
+        return weights
+
     def inelastic_mean_free_paths(self):
         """
         Each material's inelastic mean free path (A) and where it came from:
@@ -229,11 +295,24 @@ class OpticsImageSimulator(object):
             or parakeet.elastic.water_number_density(ice.get("density", 0.94))
         }
         ratios = {}
+        oriented = []
         for name, m in (self.simulation.get("materials") or {}).items():
             densities[name] = m.get("number_density_A3")
             # An MD/IAM ratio table, if the material has one (None: independent atoms)
             ratios[name] = parakeet.elastic.ratio_table(m.get("sq_ratio"))
+            if (m.get("sq_ratio") or {}).get("orientation") == "region_normal":
+                oriented.append(name)
         paths = self.path_maps(index, margin)
+        weights = {}
+        if oriented:
+            # The frame's orientation weight s: R_eff = E_z + s (E_xy - E_z)
+            weights = self.orientation_weights(index, margin, oriented)
+            for name in oriented:
+                s = weights[name]["s"]
+                if s is not None:
+                    ratios[name] = parakeet.elastic.ratio_table(
+                        self.simulation["materials"][name]["sq_ratio"], s=s
+                    )
         tau = np.zeros((detector.ny + 2 * margin, detector.nx + 2 * margin))
         constants = {}
         uncovered = []
@@ -274,6 +353,8 @@ class OpticsImageSimulator(object):
                     else ratio.record(n, energy, detector.pixel_size, q_acc, settings["model"])
                 ),
             }
+            if material in weights:
+                constants[material]["sq_ratio"]["orientation_weight"] = weights[material]
             if ratio is not None and constants[material]["sq_ratio"]["band_below_q_min"]:
                 logger.warning(
                     "elastic_out: %s's ratio table is trusted from q %.4f 1/A (4 / its "

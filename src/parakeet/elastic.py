@@ -499,7 +499,10 @@ class RatioTable:
 def ratio_table(setting, s=None):
     """
     A `RatioTable` from a material's sq_ratio setting (a dict, as the config
-    validates it). Only `orientation: isotropic` is supported so far
+    validates it). For `orientation: isotropic` s is 2/3; for `region_normal`
+    s must be given (the frame's orientation weight,
+    parakeet.sample._regions.orientation_weight), and the table's z axis must
+    be the membrane normal (normal_axis z)
 
     """
     if setting is None:
@@ -509,20 +512,30 @@ def ratio_table(setting, s=None):
     if setting.get("q_units") != "inv_angstrom":
         raise ValueError("sq_ratio: q_units must be 'inv_angstrom' (q = 1/d)")
     orientation = setting.get("orientation")
-    if orientation != "isotropic":
-        raise ValueError(
-            "sq_ratio: orientation %r is not supported yet (only isotropic; "
-            "region_normal needs per-region orientation weights)" % orientation
-        )
+    if orientation == "isotropic":
+        if s is not None and s != ISOTROPIC_S:
+            raise ValueError("sq_ratio: an isotropic table takes s = 2/3, not %r" % s)
+        s = ISOTROPIC_S
+    elif orientation == "region_normal":
+        if setting.get("normal_axis") != "z":
+            raise ValueError(
+                "sq_ratio: orientation region_normal needs normal_axis z (got %r)"
+                % setting.get("normal_axis")
+            )
+        if s is None:
+            # checked at load; the frame's s is given when the table is used
+            s = ISOTROPIC_S
+        elif not (np.isfinite(s) and 0.0 <= s <= 1.0):
+            raise ValueError("sq_ratio: s must be in [0, 1], not %r" % s)
+    else:
+        raise ValueError("sq_ratio: orientation %r is not supported" % orientation)
     provenance = {
         k: setting.get(k)
-        for k in ("file", "file_sha256", "phase", "uncertainty", "source")
+        for k in ("file", "file_sha256", "normal_axis", "phase", "uncertainty", "source")
         if setting.get(k) is not None
     }
     provenance["orientation"] = orientation
-    return RatioTable(
-        setting["axes"], setting["dz_eff_A"], ISOTROPIC_S if s is None else s, provenance
-    )
+    return RatioTable(setting["axes"], setting["dz_eff_A"], s, provenance)
 
 
 def _ratio_integral(number_density, energy_kev, pixel_size, q_lo, q_hi, model, func, table):

@@ -1028,8 +1028,19 @@ class SqRatio(BaseModel):
         None,
         description=(
             "isotropic: R_eff is the equal three-axis mean (s = 2/3); "
-            "region_normal: s from the scene's region normals (not available "
-            "yet). Required"
+            "region_normal: s = <sin^2 theta_n> per image, over the material's "
+            "volume in the image columns, from the region normals "
+            "(parakeet.sample._regions.orientation_weight); needs normal_axis z. "
+            "Required"
+        ),
+    )
+
+    normal_axis: Optional[Literal["x", "y", "z"]] = Field(
+        None,
+        description=(
+            "The axis of the source box along the membrane normal. Required for "
+            "orientation region_normal, and it must be z there (permute the "
+            "axes when exporting the table)"
         ),
     )
 
@@ -1071,8 +1082,8 @@ class SqRatio(BaseModel):
                 )
             self.file_sha256 = sha
             table = json.loads(raw)
-            for key in ("entries", "q_units", "orientation", "axes", "dz_eff_A", "phase",
-                        "uncertainty", "source"):
+            for key in ("entries", "q_units", "orientation", "normal_axis", "axes", "dz_eff_A",
+                        "phase", "uncertainty", "source"):
                 if key not in table:
                     continue
                 value = table[key]
@@ -1089,9 +1100,10 @@ class SqRatio(BaseModel):
         missing = [a for a in ("x", "y", "z") if a not in self.axes or a not in self.dz_eff_A]
         if missing:
             raise ValueError("sq_ratio: axes and dz_eff_A need x, y and z (missing %s)" % missing)
-        if self.orientation != "isotropic":
+        if self.orientation == "region_normal" and self.normal_axis != "z":
             raise ValueError(
-                "sq_ratio: orientation region_normal is not available yet (isotropic only)"
+                "sq_ratio: orientation region_normal needs normal_axis z (the membrane "
+                "normal along the table's z axis; got %r)" % self.normal_axis
             )
         import parakeet.elastic
 
@@ -1299,6 +1311,16 @@ class Simulation(BaseModel):
             "less each one's whole fraction, which takes material from a region "
             "where an outranking region only abuts it, or where two nest; as "
             "renders before the interval composition (reproduces them)"
+        ),
+    )
+
+    orientation_weight_stride: int = Field(
+        8,
+        ge=1,
+        description=(
+            "For a material whose sq_ratio has orientation region_normal: the "
+            "pixels between the rays that sample its volume in the image columns "
+            "for the orientation weight s"
         ),
     )
 

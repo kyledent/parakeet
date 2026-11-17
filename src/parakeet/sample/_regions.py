@@ -735,6 +735,196 @@ def owner(regions, points):
     return result
 
 
+# Gauss-Legendre points per ray piece for the orientation weight
+ORIENTATION_GL_POINTS = 4
+
+# The kinds with a membrane normal (a box has none)
+NORMAL_KINDS = ("slab", "sphere", "cylinder", "ellipsoid", "ellipsoidal_shell")
+
+
+def normal(region, points):
+    """
+    The unit membrane normal of a region at points, in the sample frame. Its
+    sign is arbitrary (only (n . b)^2 is used)
+
+    - slab: the plane normal
+    - sphere: radial from the centre
+    - cylinder: radial from the axis, perpendicular to it
+    - ellipsoid and ellipsoidal_shell: the gradient of the outer quadric,
+      R A^-2 R^T (p - c). For a shell whose inner surface is the outer one
+      scaled (inner mode scale) every ellipsoid between them is a level set of
+      that quadric, so this is the normal of the level set through the point,
+      exactly. For inner mode offset (semi-axes less a thickness) it is exact
+      on the outer surface; inside the shell it differs from the normal of the
+      nearest surface by an angle of the order of the thickness times the
+      curvature
+
+    A box has no membrane normal and is refused. Where the normal is not
+    defined (the centre of a sphere or an ellipsoid, the axis of a cylinder)
+    it is NaN.
+
+    Args:
+        region: A Region
+        points: An (N, 3) array, A
+
+    Returns:
+        An (N, 3) array of unit vectors
+
+    """
+    if region.kind not in NORMAL_KINDS:
+        raise RegionsError(
+            "Region %r (%s) has no membrane normal: orientation weights need a "
+            "kind in %s" % (region.id, region.kind, ", ".join(NORMAL_KINDS))
+        )
+    p = np.asarray(points, dtype="float64").reshape(-1, 3)
+    g = region.geometry
+    if region.kind == "slab":
+        return np.tile(g["normal"], (len(p), 1))
+    d = p - g["centre_A"]
+    if region.kind == "sphere":
+        n = d
+    elif region.kind == "cylinder":
+        a = g["axis"]
+        n = d - np.outer(d @ a, a)
+    else:
+        R = g["axes"]
+        n = ((d @ R) / g["semi_axes_A"] ** 2) @ R.T
+    norm = np.linalg.norm(n, axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return n / np.where(norm > 0, norm, np.nan)[:, None]
+
+
+def _rays_met(regions, p0, beam):
+    """The regions whose bounds (widened by 1 A) any line p0 + t beam meets,
+    and their ancestors, in document order"""
+    if not regions:
+        return []
+    lo = np.array([bounds(r)[0] for r in regions]) - 1.0
+    hi = np.array([bounds(r)[1] for r in regions]) + 1.0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t1 = (lo[:, None, :] - p0[None, :, :]) / beam
+        t2 = (hi[:, None, :] - p0[None, :, :]) / beam
+    flat = beam == 0
+    within = (p0[None, :, :] >= lo[:, None, :]) & (p0[None, :, :] <= hi[:, None, :])
+    t_in = np.where(flat, np.where(within, -np.inf, np.inf), np.minimum(t1, t2))
+    t_out = np.where(flat, np.where(within, np.inf, -np.inf), np.maximum(t1, t2))
+    hit = (t_in.max(axis=2) <= t_out.min(axis=2)).any(axis=1)
+    keep = {r.id for r, h in zip(regions, hit) if h}
+    for r in regions:
+        if r.id in keep:
+            keep.update(r.ancestors)
+    return [r for r in regions if r.id in keep]
+
+
+def orientation_weight(regions, materials, p0, beam, ray_area, n_gl=4, chunk=2048):
+    """
+    s = <sin^2 theta_n> for each of the given materials: the mean, over the
+    material's volume in the columns the rays sample, of sin^2 of the angle
+    between the membrane normal (`normal`) and the beam
+
+    The volume is sampled along rays p0 + t beam, one per lateral position,
+    each standing for its ray_area of the plane perpendicular to the beam: every
+    region boundary on a ray is found exactly (`boundary_crossings`), each
+    piece between crossings belongs to the region that owns its midpoint
+    (`owner`, so priority, nesting and overlaps are those of the partition),
+    and over the pieces a material owns sin^2 theta_n is integrated with n_gl
+    Gauss-Legendre points. So
+
+        s = sum_rays int sin^2 theta_n dl / sum_rays int dl,
+
+    the volume integral with the lateral quadrature of the ray grid. A region
+    of one of the materials whose kind has no normal (a box) is refused.
+
+    Args:
+        regions: The list of Region from `parse`
+        materials: The material names to weigh
+        p0: An (N, 3) array, a point on each ray, A (sample frame)
+        beam: The beam direction in the sample frame (unit)
+        ray_area: The area each ray stands for, A^2 (a number, or one per ray)
+        n_gl: Gauss-Legendre points per piece
+        chunk: Rays per batch
+
+    Returns:
+        {material: {"s": s or None (no volume), "volume_A3": volume in the
+        columns, "rays": rays that met it, "regions": {region id:
+        {"volume_A3", "s"}}}}
+
+    """
+    p0 = np.asarray(p0, dtype="float64").reshape(-1, 3)
+    beam = np.asarray(beam, dtype="float64")
+    beam = beam / np.linalg.norm(beam)
+    area = np.broadcast_to(np.asarray(ray_area, dtype="float64"), (len(p0),))
+    materials = list(materials)
+    for r in regions:
+        if r.material in materials and r.kind not in NORMAL_KINDS:
+            raise RegionsError(
+                "Region %r (%s) is %s, whose orientation weight needs a membrane "
+                "normal; a %s has none" % (r.id, r.kind, r.material, r.kind)
+            )
+    x, w = np.polynomial.legendre.leggauss(int(n_gl))
+    by_index = {r.index: r for r in regions}
+    num = {m: 0.0 for m in materials}
+    den = {m: 0.0 for m in materials}
+    per_region = {m: {} for m in materials}
+    rays = {m: 0 for m in materials}
+    for start in range(0, len(p0), chunk):
+        p = p0[start : start + chunk]
+        ar = area[start : start + chunk]
+        cands = _rays_met(regions, p, beam)
+        if not any(r.material in materials for r in cands):
+            continue
+        t = np.concatenate([boundary_crossings(r, p, beam) for r in cands], axis=1)
+        t = np.where(np.isfinite(t), t, np.nan)
+        t.sort(axis=1)  # NaN last
+        ta, tb = t[:, :-1], t[:, 1:]
+        ok = np.isfinite(ta) & np.isfinite(tb) & (tb > ta)
+        ray, k = np.nonzero(ok)
+        if not len(ray):
+            continue
+        a, b = ta[ray, k], tb[ray, k]
+        mid = p[ray] + (0.5 * (a + b))[:, None] * beam
+        own = owner(cands, mid)
+        hit_any = {m: np.zeros(len(p), bool) for m in materials}
+        for idx in np.unique(own[own >= 0]):
+            r = by_index[idx]
+            if r.material not in num:
+                continue
+            sel = own == idx
+            half = 0.5 * (b[sel] - a[sel])
+            tq = 0.5 * (a[sel] + b[sel])[:, None] + half[:, None] * x[None, :]
+            pts = p[ray[sel]][:, None, :] + tq[..., None] * beam
+            n = normal(r, pts.reshape(-1, 3)).reshape(pts.shape)
+            sin2 = 1.0 - np.einsum("ijk,k->ij", n, beam) ** 2
+            if not np.all(np.isfinite(sin2)):
+                raise RegionsError(
+                    "Region %r: the normal is undefined at a quadrature point "
+                    "(its centre or axis lies in the material)" % r.id
+                )
+            ai = ar[ray[sel]]
+            length = float((ai * 2 * half).sum())
+            weighed = float((ai[:, None] * half[:, None] * w[None, :] * sin2).sum())
+            num[r.material] += weighed
+            den[r.material] += length
+            acc = per_region[r.material].setdefault(r.id, [0.0, 0.0])
+            acc[0] += weighed
+            acc[1] += length
+            hit_any[r.material][ray[sel]] = True
+        for m in materials:
+            rays[m] += int(hit_any[m].sum())
+    return {
+        m: {
+            "s": num[m] / den[m] if den[m] > 0 else None,
+            "volume_A3": den[m],
+            "rays": rays[m],
+            "regions": {
+                k: {"volume_A3": v[1], "s": v[0] / v[1] if v[1] > 0 else None}
+                for k, v in per_region[m].items()
+            },
+        }
+        for m in materials
+    }
+
+
 EXACT_NESTING = ("box", "sphere", "cylinder")
 
 
