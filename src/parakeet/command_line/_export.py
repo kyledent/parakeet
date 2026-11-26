@@ -250,6 +250,7 @@ def export_impl(args):
     # Read the input
     logger.info(f"Reading data from {args.filename}")
     reader = parakeet.io.open(args.filename)
+    angles = np.asarray(reader.header.angle)
 
     # Get the shape and indices to read
     if args.select_images is not None:
@@ -266,7 +267,7 @@ def export_impl(args):
         for p in range(0, len(args.rotation_range)):
             current_rotation_range = tuple(map(int, args.rotation_range[p].split(",")))
             for i in range(reader.shape[0]):
-                angle = reader.angle[i]
+                angle = angles[i]
                 if (
                     angle >= current_rotation_range[0]
                     and angle < current_rotation_range[1]
@@ -291,7 +292,7 @@ def export_impl(args):
     # Sort the images
     if args.sort is not None:
         if args.sort == "angle":
-            indices = sorted(indices, key=lambda i: reader.angle[indices[i]])
+            indices = sorted(indices, key=lambda i: angles[i])
 
     # Get the region of interest
     if args.roi is not None:
