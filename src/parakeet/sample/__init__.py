@@ -68,7 +68,7 @@ def translate(atom_data, translation):
         translation (array): The translation
 
     """
-    coords = atom_data[["x", "y", "z"]].to_numpy()
+    coords = atom_data[["x", "y", "z"]].to_numpy(copy=True)
     coords += np.array(translation, dtype=coords.dtype)
     return atom_data.assign(x=coords[:, 0], y=coords[:, 1], z=coords[:, 2])
 
@@ -603,7 +603,7 @@ class AtomData(object):
 
         """
         if len(self.data) > 0:
-            coords = self.data[["x", "y", "z"]].to_numpy()
+            coords = self.data[["x", "y", "z"]].to_numpy(copy=True)
             coords += np.array(translation, dtype=coords.dtype)
             self.data = self.data.assign(x=coords[:, 0], y=coords[:, 1], z=coords[:, 2])
         return self

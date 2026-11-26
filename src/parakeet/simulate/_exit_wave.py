@@ -166,7 +166,7 @@ class ExitWaveImageSimulator(object):
         atoms = self.sample.get_atoms()
         logger.info("Simulating with %d atoms" % atoms.data.shape[0])
         if len(atoms.data) > 0:
-            coords = atoms.data[["x", "y", "z"]].to_numpy()
+            coords = atoms.data[["x", "y", "z"]].to_numpy(copy=True)
 
             # If we have motion parameters then get the group indentifier and
             # add the difference in position
