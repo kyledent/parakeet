@@ -28,7 +28,9 @@ def get_description():
     Get the program description
 
     """
-    return "Check a regions document as the multislice renderer would, without rendering"
+    return (
+        "Check a regions document as the multislice renderer would, without rendering"
+    )
 
 
 def get_parser(parser: ArgumentParser = None) -> ArgumentParser:
@@ -71,15 +73,17 @@ def check_regions_impl(args):
     )
     checked = convex is not None
     if args.json:
-        print(json.dumps(
-            {
-                "max_planes": max_planes,
-                "max_planes_source": source,
-                "engine_feature_checked": checked,
-                "findings": findings,
-            },
-            indent=1,
-        ))
+        print(
+            json.dumps(
+                {
+                    "max_planes": max_planes,
+                    "max_planes_source": source,
+                    "engine_feature_checked": checked,
+                    "findings": findings,
+                },
+                indent=1,
+            )
+        )
     else:
         for f in findings:
             print("%s\t%s\t%s" % (f["region"], f["reason"], f["message"]))

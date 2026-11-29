@@ -50,7 +50,8 @@ def test_limits_and_monotonicity(model):
     assert 0 < c < b and a < b
     total = E.cross_section("O", KV, 0.0, np.inf, model)
     assert total == pytest.approx(
-        E.cross_section("O", KV, 0.0, QN, model) + E.cross_section("O", KV, QN, np.inf, model)
+        E.cross_section("O", KV, 0.0, QN, model)
+        + E.cross_section("O", KV, QN, np.inf, model)
     )
     with pytest.raises(ValueError):
         E.cross_section("O", KV, 0.5, 0.4, model)
@@ -153,7 +154,9 @@ def test_a_point_source_lands_on_its_rings():
     src = np.zeros((301, 301))
     src[150, 150] = 1.0
     h, info = E.halo(src, DX, r, w)
-    assert h.sum() == pytest.approx(1.0, rel=1e-9) and info["left_field"] == pytest.approx(0, abs=1e-12)
+    assert h.sum() == pytest.approx(1.0, rel=1e-9) and info[
+        "left_field"
+    ] == pytest.approx(0, abs=1e-12)
     y, x = np.indices(h.shape)
     rho = np.hypot(y - 150, x - 150) * DX
     assert np.sum(h * rho) / h.sum() == pytest.approx(60.0, rel=0.05)
@@ -170,7 +173,10 @@ def _two_canvases(margins, field=(96, 128), seed=7):
     rng = np.random.default_rng(seed)
     big = max(margins)
     full = rng.random((field[0] + 2 * big, field[1] + 2 * big)) + 0.5
-    return [full[big - m : big - m + field[0] + 2 * m, big - m : big - m + field[1] + 2 * m] for m in margins]
+    return [
+        full[big - m : big - m + field[0] + 2 * m, big - m : big - m + field[1] + 2 * m]
+        for m in margins
+    ]
 
 
 def test_on_the_field_grid_the_margin_changes_nothing_in_the_field():
@@ -223,7 +229,10 @@ def test_the_canvas_grid_is_the_default_of_the_function_and_unchanged():
 
 def test_the_halo_grid_setting():
     # elastic_out is off unless given; given, its halo grid is the field's
-    assert parakeet.config.Simulation(elastic_out={"halo": True}).elastic_out.halo_grid == "field"
+    assert (
+        parakeet.config.Simulation(elastic_out={"halo": True}).elastic_out.halo_grid
+        == "field"
+    )
     s = parakeet.config.Simulation(elastic_out={"halo": True, "halo_grid": "canvas"})
     assert s.elastic_out.halo_grid == "canvas"
     with pytest.raises(Exception):
@@ -243,7 +252,9 @@ def simulator(document, materials=None, aperture=None, monkeypatch=None, band=Tr
     if monkeypatch is not None:
         import parakeet.simulate.engine
 
-        monkeypatch.setattr(parakeet.simulate.engine, "engine_band_limited", lambda: band)
+        monkeypatch.setattr(
+            parakeet.simulate.engine, "engine_band_limited", lambda: band
+        )
     field = NX * DX
     return OpticsImageSimulator(
         microscope=SimpleNamespace(
@@ -262,7 +273,11 @@ def simulator(document, materials=None, aperture=None, monkeypatch=None, band=Tr
             "regions": {"document": document},
             "shape": {
                 "type": "cuboid",
-                "cuboid": {"length_x": field, "length_y": field, "length_z": 2 * R + 20},
+                "cuboid": {
+                    "length_x": field,
+                    "length_y": field,
+                    "length_z": 2 * R + 20,
+                },
             },
             "centre": [field / 2, field / 2, R + 10],
         },
@@ -308,7 +323,9 @@ def test_without_the_band_limited_potential_it_refuses(monkeypatch):
 
 def test_a_material_without_a_composition_is_named(monkeypatch, caplog):
     sim = simulator(
-        sphere_doc("glass"), materials={"glass": {"density": 1.0}}, monkeypatch=monkeypatch
+        sphere_doc("glass"),
+        materials={"glass": {"density": 1.0}},
+        monkeypatch=monkeypatch,
     )
     tau, record = sim.elastic_out(0, MARGIN)
     assert not tau.any()
@@ -373,14 +390,20 @@ def test_the_zero_loss_record_names_each_materials_mean_free_path(monkeypatch):
     paths = sim.path_maps(0, MARGIN)
     tau = sim.optical_depth(0, MARGIN)
     assert np.allclose(tau, paths["glass"] / 2000.0, rtol=1e-12, atol=0)
-    fraction = parakeet.inelastic.filter_transmission_tau(tau, slit_width=20.0, zlp_fwhm=1.0)
+    fraction = parakeet.inelastic.filter_transmission_tau(
+        tau, slit_width=20.0, zlp_fwhm=1.0
+    )
     record = zero_loss_record(mfp, paths, 20.0, 1.0, fraction)
     glass = record["materials"]["glass"]
     assert glass["inelastic_mfp_A"] == 2000.0 and glass["source"] == "set"
-    assert glass["mean_path_A"] == pytest.approx(float(paths["glass"].mean()), rel=1e-12)
+    assert glass["mean_path_A"] == pytest.approx(
+        float(paths["glass"].mean()), rel=1e-12
+    )
     assert record["slit_eV"] == 20.0 and record["zlp_fwhm_eV"] == 1.0
     assert record["default_mfp_A"] == parakeet.inelastic.MEAN_FREE_PATH
-    assert record["electron_fraction"]["max"] == pytest.approx(float(fraction.max()), rel=1e-12)
+    assert record["electron_fraction"]["max"] == pytest.approx(
+        float(fraction.max()), rel=1e-12
+    )
     assert record["electron_fraction"]["min"] < record["electron_fraction"]["max"]
     json.dumps(record)  # the optics logs it as JSON
 
@@ -389,7 +412,12 @@ def test_the_zero_loss_record_names_each_materials_mean_free_path(monkeypatch):
 
 LIPID = {"C": 0.03344, "H": 0.06529, "N": 0.000796, "O": 0.00637, "P": 0.000796}
 PROTEIN = {"C": 0.00579, "H": 0.06166, "N": 0.00164, "O": 0.02824, "S": 0.00005}
-COMPOSITIONS = {"water": WATER, "lipid": LIPID, "protein": PROTEIN, "carbon": {"C": 0.1}}
+COMPOSITIONS = {
+    "water": WATER,
+    "lipid": LIPID,
+    "protein": PROTEIN,
+    "carbon": {"C": 0.1},
+}
 Q_ACC = 11.7e-3 / E.wavelength(KV)
 
 
@@ -397,7 +425,11 @@ def table(r=None, q=None, dz=43.0, axes=None, s=None):
     """A ratio table; r a constant or a function of q, the same on every axis"""
     q = np.linspace(0.17, 3.0, 254) if q is None else np.asarray(q, float)
     if axes is None:
-        vals = np.full_like(q, 1.0) if r is None else (r(q) if callable(r) else np.full_like(q, r))
+        vals = (
+            np.full_like(q, 1.0)
+            if r is None
+            else (r(q) if callable(r) else np.full_like(q, r))
+        )
         axes = {a: {"q": q.tolist(), "R": vals.tolist()} for a in "xyz"}
     return E.RatioTable(axes, {a: dz for a in "xyz"}, E.ISOTROPIC_S if s is None else s)
 
@@ -452,9 +484,9 @@ def test_a_constant_table_scales_the_band_and_the_loss():
 def test_equal_axes_do_not_depend_on_the_orientation(s):
     # E_x = E_y = E_z gives R_eff = E_z exactly, whatever s
     q = np.linspace(0.17, 3.0, 254)
-    r = 1 + 0.3 * np.exp(-((q - 0.27) / 0.05) ** 2)
-    ref = table(lambda x: 1 + 0.3 * np.exp(-((x - 0.27) / 0.05) ** 2))
-    t = table(lambda x: 1 + 0.3 * np.exp(-((x - 0.27) / 0.05) ** 2), s=s)
+    r = 1 + 0.3 * np.exp(-(((q - 0.27) / 0.05) ** 2))
+    ref = table(lambda x: 1 + 0.3 * np.exp(-(((x - 0.27) / 0.05) ** 2)))
+    t = table(lambda x: 1 + 0.3 * np.exp(-(((x - 0.27) / 0.05) ** 2)), s=s)
     qq = np.linspace(0.1, 4.0, 997)
     assert np.array_equal(t(qq), ref(qq))
     assert np.array_equal(E.effective_ratio(r, r, r, s), r)
@@ -466,7 +498,9 @@ def test_the_effective_ratio_is_the_projection_mix():
     ex, ey, ez = np.array([1.2]), np.array([1.4]), np.array([2.0])
     assert E.effective_ratio(ex, ey, ez, 0.0)[0] == 2.0
     assert E.effective_ratio(ex, ey, ez, 1.0)[0] == pytest.approx(1.3, abs=1e-15)
-    assert E.effective_ratio(ex, ey, ez, 2.0 / 3.0)[0] == pytest.approx((1.2 + 1.4 + 2.0) / 3, abs=1e-15)
+    assert E.effective_ratio(ex, ey, ez, 2.0 / 3.0)[0] == pytest.approx(
+        (1.2 + 1.4 + 2.0) / 3, abs=1e-15
+    )
 
 
 def test_outside_the_knots_the_first_value_is_held_and_one_is_beyond():
@@ -484,8 +518,13 @@ def test_a_thin_slab_table_says_its_band_starts_below_where_it_is_trusted():
     assert thin["band_below_q_min"] and thin["q_min"] == pytest.approx(0.2)
     assert not thick["band_below_q_min"]
     assert thick["band_lower_edge_q"] == pytest.approx(QN / 2)
-    held = table(q=np.linspace(0.18, 3.0, 50)).record(WATER, KV, DX, Q_ACC)["held_below_first_knot"]
-    assert set(held) == {"x", "y", "z"} and held["x"] == [pytest.approx(QN / 2), pytest.approx(0.18)]
+    held = table(q=np.linspace(0.18, 3.0, 50)).record(WATER, KV, DX, Q_ACC)[
+        "held_below_first_knot"
+    ]
+    assert set(held) == {"x", "y", "z"} and held["x"] == [
+        pytest.approx(QN / 2),
+        pytest.approx(0.18),
+    ]
 
 
 def test_the_setting_requires_its_conventions():
@@ -509,7 +548,10 @@ def test_the_setting_requires_its_conventions():
         del bad["axes"]["z"]
         M(**nd, sq_ratio=bad)
     with pytest.raises(Exception):
-        M(**nd, sq_ratio=setting(axes={a: {"q": [0.3, 0.2], "R": [1, 1]} for a in "xyz"}))
+        M(
+            **nd,
+            sq_ratio=setting(axes={a: {"q": [0.3, 0.2], "R": [1, 1]} for a in "xyz"})
+        )
 
 
 def test_the_setting_reads_a_file_and_records_its_digest(tmp_path):
@@ -521,7 +563,9 @@ def test_the_setting_reads_a_file_and_records_its_digest(tmp_path):
     assert m.sq_ratio.file_sha256 == hashlib.sha256(p.read_bytes()).hexdigest()
     assert m.sq_ratio.entries == "projection" and m.sq_ratio.q_units == "inv_angstrom"
     with pytest.raises(Exception, match="phase"):
-        parakeet.config.Material(number_density_A3=WATER, sq_ratio={"file": str(p), "phase": "liquid"})
+        parakeet.config.Material(
+            number_density_A3=WATER, sq_ratio={"file": str(p), "phase": "liquid"}
+        )
     with pytest.raises(Exception, match="sha256"):
         parakeet.config.Material(
             number_density_A3=WATER, sq_ratio={"file": str(p), "file_sha256": "0" * 64}
@@ -536,7 +580,10 @@ def test_the_optics_apply_a_table_and_record_it(monkeypatch):
         sphere_doc("w"), materials={"w": plain}, aperture=Q_ACC, monkeypatch=monkeypatch
     ).elastic_out(0, MARGIN)
     tau1, rec1 = simulator(
-        sphere_doc("w"), materials={"w": tabled}, aperture=Q_ACC, monkeypatch=monkeypatch
+        sphere_doc("w"),
+        materials={"w": tabled},
+        aperture=Q_ACC,
+        monkeypatch=monkeypatch,
     ).elastic_out(0, MARGIN)
     assert rec0["materials"]["w"]["sq_ratio"] == "none (independent atoms)"
     r = rec1["materials"]["w"]["sq_ratio"]
@@ -545,9 +592,13 @@ def test_the_optics_apply_a_table_and_record_it(monkeypatch):
     assert r["provenance"]["phase"] == "glass"
     assert "w, whose MD/IAM ratio tables" in rec1["approximations"][0]
     lost0, band0 = E.missing_cross_sections(WATER, KV, DX, Q_ACC)
-    lost1, band1 = E.missing_cross_sections(WATER, KV, DX, Q_ACC, ratio=E.ratio_table(setting()))
+    lost1, band1 = E.missing_cross_sections(
+        WATER, KV, DX, Q_ACC, ratio=E.ratio_table(setting())
+    )
     on = tau0 > 0
-    assert np.allclose(tau1[on] / tau0[on], (lost1 + band1) / (lost0 + band0), rtol=1e-12, atol=0)
+    assert np.allclose(
+        tau1[on] / tau0[on], (lost1 + band1) / (lost0 + band0), rtol=1e-12, atol=0
+    )
 
 
 def test_without_a_table_the_optics_are_unchanged(monkeypatch):

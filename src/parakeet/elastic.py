@@ -227,7 +227,9 @@ def _windowed_part(element, lam, g, q_lo, q_hi, pixel_size, model, n=256):
         total += float(
             0.5
             * (hi - lo)
-            * np.sum(w * window(q, pixel_size) ** 2 * _dsigma_dq(element, lam, g, q, model))
+            * np.sum(
+                w * window(q, pixel_size) ** 2 * _dsigma_dq(element, lam, g, q, model)
+            )
         )
     return total
 
@@ -258,7 +260,9 @@ def missing_cross_sections(
     if not q_acc > 0:
         raise ValueError("the aperture's acceptance must be positive")
     if ratio is not None:
-        return _missing_with_ratio(number_density, energy_kev, pixel_size, q_acc, model, ratio)
+        return _missing_with_ratio(
+            number_density, energy_kev, pixel_size, q_acc, model, ratio
+        )
     lam = wavelength(energy_kev)
     g = gamma(energy_kev)
     closed = _iam_closed if model == "iam" else _lenz_closed
@@ -295,7 +299,9 @@ def tail_fraction(number_density, energy_kev, q_lo, model="iam"):
     beyond = 0.0
     for element, n in number_density.items():
         above += n * cross_section(element, energy_kev, q_lo, np.inf, model)
-        beyond += n * cross_section(element, energy_kev, max(q_lo, q_max), np.inf, model)
+        beyond += n * cross_section(
+            element, energy_kev, max(q_lo, q_max), np.inf, model
+        )
     return beyond / above if above > 0 else 0.0
 
 
@@ -437,11 +443,15 @@ class RatioTable:
             q = np.asarray(axes[a]["q"], dtype="float64")
             r = np.asarray(axes[a]["R"], dtype="float64")
             if q.ndim != 1 or q.shape != r.shape or len(q) < 2:
-                raise ValueError("ratio table: axis %s needs q and R of one length >= 2" % a)
+                raise ValueError(
+                    "ratio table: axis %s needs q and R of one length >= 2" % a
+                )
             if not (np.all(np.isfinite(q)) and np.all(np.isfinite(r))):
                 raise ValueError("ratio table: axis %s has non-finite values" % a)
             if q[0] <= 0 or np.any(np.diff(q) <= 0):
-                raise ValueError("ratio table: axis %s q must start above 0 and increase" % a)
+                raise ValueError(
+                    "ratio table: axis %s q must start above 0 and increase" % a
+                )
             if np.any(r < 0):
                 raise ValueError("ratio table: axis %s R must not be negative" % a)
             self.axes[a] = (q, r)
@@ -456,7 +466,9 @@ class RatioTable:
         self.knots = np.unique(np.concatenate([q for q, _ in self.axes.values()]))
 
     def __call__(self, q):
-        return effective_ratio(self._f["x"](q), self._f["y"](q), self._f["z"](q), self.s)
+        return effective_ratio(
+            self._f["x"](q), self._f["y"](q), self._f["z"](q), self.s
+        )
 
     def anisotropy(self, q):
         """E_xy - E_z: how much s can move R_eff at q"""
@@ -466,11 +478,22 @@ class RatioTable:
         """Provenance and the band-integrated effect of the table"""
         qn = grid_q(pixel_size)
         lo = 0.5 * qn
-        lost_r, band_r = _missing_with_ratio(number_density, energy_kev, pixel_size, q_acc, model, self)
-        lost_i, band_i = missing_cross_sections(number_density, energy_kev, pixel_size, q_acc, model)
+        lost_r, band_r = _missing_with_ratio(
+            number_density, energy_kev, pixel_size, q_acc, model, self
+        )
+        lost_i, band_i = missing_cross_sections(
+            number_density, energy_kev, pixel_size, q_acc, model
+        )
         hi_band = q_acc if np.isfinite(q_acc) else np.inf
         aniso = _ratio_integral(
-            number_density, energy_kev, pixel_size, 0.0, hi_band, model, self.anisotropy, self
+            number_density,
+            energy_kev,
+            pixel_size,
+            0.0,
+            hi_band,
+            model,
+            self.anisotropy,
+            self,
         )
         first = {a: float(self.axes[a][0][0]) for a in RATIO_AXES}
         return {
@@ -482,11 +505,11 @@ class RatioTable:
             "band_lower_edge_q": lo,
             "band_below_q_min": bool(lo < self.q_min),
             "first_knot_q": first,
-            "held_below_first_knot": {
-                a: [lo, q] for a, q in first.items() if q > lo
-            },
+            "held_below_first_knot": {a: [lo, q] for a, q in first.items() if q > lo},
             "last_knot_q": {a: float(self.axes[a][0][-1]) for a in RATIO_AXES},
-            "last_knot_R_minus_1": {a: float(self.axes[a][1][-1] - 1) for a in RATIO_AXES},
+            "last_knot_R_minus_1": {
+                a: float(self.axes[a][1][-1] - 1) for a in RATIO_AXES
+            },
             "band_ratio": band_r / band_i if band_i > 0 else None,
             "lost_ratio": lost_r / lost_i if lost_i > 0 else None,
             "band_anisotropy_xy_minus_z": aniso / band_i if band_i > 0 else None,
@@ -531,14 +554,23 @@ def ratio_table(setting, s=None):
         raise ValueError("sq_ratio: orientation %r is not supported" % orientation)
     provenance = {
         k: setting.get(k)
-        for k in ("file", "file_sha256", "normal_axis", "phase", "uncertainty", "source")
+        for k in (
+            "file",
+            "file_sha256",
+            "normal_axis",
+            "phase",
+            "uncertainty",
+            "source",
+        )
         if setting.get(k) is not None
     }
     provenance["orientation"] = orientation
     return RatioTable(setting["axes"], setting["dz_eff_A"], s, provenance)
 
 
-def _ratio_integral(number_density, energy_kev, pixel_size, q_lo, q_hi, model, func, table):
+def _ratio_integral(
+    number_density, energy_kev, pixel_size, q_lo, q_hi, model, func, table
+):
     """
     sum_el n_el int_{q_lo}^{q_hi} func(q) (1 - W(q)^2) dsigma_el/dq dq (1/A),
     by Gauss-Legendre between breakpoints up to where the table ends; above
@@ -547,7 +579,9 @@ def _ratio_integral(number_density, energy_kev, pixel_size, q_lo, q_hi, model, f
 
     """
     if model != "iam":
-        raise ValueError("a ratio table multiplies the independent-atom model (iam) only")
+        raise ValueError(
+            "a ratio table multiplies the independent-atom model (iam) only"
+        )
     lam = wavelength(energy_kev)
     g = gamma(energy_kev)
     qn = grid_q(pixel_size)
@@ -567,7 +601,9 @@ def _ratio_integral(number_density, energy_kev, pixel_size, q_lo, q_hi, model, f
         f = np.asarray(func(q), dtype="float64") * (1 - window(q, pixel_size) ** 2)
         for element, n in number_density.items():
             if n:
-                total += n * float(np.sum(wq * f * _dsigma_dq(element, lam, g, q, model)))
+                total += n * float(
+                    np.sum(wq * f * _dsigma_dq(element, lam, g, q, model))
+                )
     if q_hi > top:
         tail = float(func(np.array([top * (1 + 1e-12)]))[0])  # 1 beyond the table
         for element, n in number_density.items():
@@ -658,7 +694,9 @@ def halo(source, pixel_size, r, w, anchor=None, field=None):
     order = np.argsort(r)
     r10 = r[order][np.searchsorted(np.cumsum(w[order]), 0.1 * w.sum())]
     extent = max(field) if on_field else max(ny, nx)
-    a = max(pixel_size, 0.25 * r10, (extent * pixel_size + 2 * r.max()) / MAX_HALO_CANVAS)
+    a = max(
+        pixel_size, 0.25 * r10, (extent * pixel_size + 2 * r.max()) / MAX_HALO_CANVAS
+    )
     b = max(1, int(np.floor(a / pixel_size)))
     a = b * pixel_size  # the coarse pixel (A)
     # On the field grid, zeros before the canvas put a coarse boundary on the
@@ -736,7 +774,9 @@ def halo(source, pixel_size, r, w, anchor=None, field=None):
         "left_canvas": 1 - on_canvas / total,
         "left_field": 1 - on_canvas / total,  # the old name for left_canvas
         "left_detector_field": 1 - in_field / total,
-        "interpolation_conservation": float(fine.sum() / on_canvas) if on_canvas > 0 else None,
+        "interpolation_conservation": (
+            float(fine.sum() / on_canvas) if on_canvas > 0 else None
+        ),
         "kernel_support_A": support,
         "reach_A": reach,
         "reach_px": reach / pixel_size,

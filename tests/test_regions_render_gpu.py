@@ -200,7 +200,9 @@ def test_the_engine_runs_in_double_precision_and_says_so(tmp_path):
         with h5py.File(str(tmp_path / precision / "exit_wave.h5"), "r") as f:
             assert f["entry"].attrs["simulation_precision"] == precision
     norm = float((np.abs(psi["double"]) ** 2).mean())
-    rel = float(np.abs(psi["float"] - psi["double"]).max() / np.abs(psi["double"]).mean())
+    rel = float(
+        np.abs(psi["float"] - psi["double"]).max() / np.abs(psi["double"]).mean()
+    )
     print("double: mean |psi|^2 = %.9f; float against double: max %.3g" % (norm, rel))
     assert norm == pytest.approx(1.0, abs=1e-5)
     assert 0 < rel < 1e-3
@@ -447,7 +449,12 @@ def elastic_out_images(directory, regions, materials, tilt, on=None, lens=None):
     scan = (
         None
         if tilt == 0
-        else {"mode": "tilt_series", "start_angle": tilt, "step_angle": 0, "num_images": 1}
+        else {
+            "mode": "tilt_series",
+            "start_angle": tilt,
+            "step_angle": 0,
+            "num_images": 1,
+        }
     )
     _, path = render(directory, regions, materials=materials, scan=scan)
     d = path.parent
@@ -460,7 +467,9 @@ def elastic_out_images(directory, regions, materials, tilt, on=None, lens=None):
         cfg["output"] = {"dtype": "float32"}  # float16 rounds at ~5e-4
         c = d / ("config_%s.yaml" % name)
         c.write_text(yaml.safe_dump(cfg))
-        parakeet.simulate.optics(str(c), str(d / "exit_wave.h5"), str(d / ("%s.h5" % name)))
+        parakeet.simulate.optics(
+            str(c), str(d / "exit_wave.h5"), str(d / ("%s.h5" % name))
+        )
         images[name] = np.asarray(
             parakeet.io.open(str(d / ("%s.h5" % name))).data[0], dtype=np.float64
         )
@@ -481,7 +490,10 @@ def test_the_elastic_out_term_scales_a_uniform_slab_exactly(tmp_path, tilt):
     length = THICKNESS / np.cos(np.radians(tilt))
     water = elastic.water_number_density(WATER_DENSITY)
     expect = np.exp(-length * sum(elastic.missing_cross_sections(water, 300, ANGPIX)))
-    print("uniform slab at %g deg: ratio %.8f +- %.1e, expects %.8f" % (tilt, ratio.mean(), ratio.std(), expect))
+    print(
+        "uniform slab at %g deg: ratio %.8f +- %.1e, expects %.8f"
+        % (tilt, ratio.mean(), ratio.std(), expect)
+    )
     assert ratio.mean() == pytest.approx(expect, rel=1e-6)
     assert ratio.std() < 1e-6
 
@@ -507,7 +519,10 @@ def test_the_elastic_out_term_removes_each_materials_share(tmp_path, tilt):
     )
     cols = np.arange(NX) * ANGPIX
     length = THICKNESS / np.cos(np.radians(tilt))
-    for half, n, (x0, x1) in (("water", water, (40, 150)), ("dense", dense, (234, 344))):
+    for half, n, (x0, x1) in (
+        ("water", water, (40, 150)),
+        ("dense", dense, (234, 344)),
+    ):
         expect = np.exp(-length * sum(elastic.missing_cross_sections(n, 300, ANGPIX)))
         sel = (slice(20, -20), (cols > x0) & (cols < x1))
         got = images["on"][sel].mean() / images["off"][sel].mean()
@@ -532,7 +547,9 @@ def test_the_halo_puts_the_band_back_into_a_uniform_slab(tmp_path):
         lens=lens,
     )
     water = elastic.water_number_density(WATER_DENSITY)
-    removed = -np.expm1(-THICKNESS * sum(elastic.missing_cross_sections(water, 300, ANGPIX)))
+    removed = -np.expm1(
+        -THICKNESS * sum(elastic.missing_cross_sections(water, 300, ANGPIX))
+    )
     centre = images["on"][96:160, 96:160].mean() / images["off"][96:160, 96:160].mean()
     print("halo: centre ratio %.7f; removed %.5f" % (centre, removed))
     assert 1 - centre < 0.1 * removed  # over 90% comes back to the centre
@@ -637,12 +654,15 @@ def test_the_potential_and_the_exit_wave_cover_the_same_field(tmp_path):
     volume = potential_of(
         tmp_path / "potential", regions, materials={"dense": DENSE}, origin=origin
     )
-    psi, _ = render(tmp_path / "wave", regions, materials={"dense": DENSE}, origin=origin)
+    psi, _ = render(
+        tmp_path / "wave", regions, materials={"dense": DENSE}, origin=origin
+    )
     profiles = {
         "potential": volume.sum(axis=0).mean(axis=0),
         "potential across": volume.sum(axis=0).mean(axis=1),
-        "exit wave": np.unwrap(np.angle(psi[MARGIN:-MARGIN, MARGIN:-MARGIN]))
-        .mean(axis=0),
+        "exit wave": np.unwrap(np.angle(psi[MARGIN:-MARGIN, MARGIN:-MARGIN])).mean(
+            axis=0
+        ),
     }
 
     def edges(profile):
@@ -653,7 +673,10 @@ def test_the_potential_and_the_exit_wave_cover_the_same_field(tmp_path):
     expected = (100.0 / ANGPIX, 200.0 / ANGPIX)
     for name in ("potential", "exit wave"):
         first, last, contrast = edges(profiles[name])
-        print("%s: band at pixels %d..%d, expected %.1f..%.1f" % ((name, first, last) + expected))
+        print(
+            "%s: band at pixels %d..%d, expected %.1f..%.1f"
+            % ((name, first, last) + expected)
+        )
         assert contrast > 0.2
         assert abs(first - expected[0]) <= 1.5 and abs(last - expected[1]) <= 1.5
     across = profiles["potential across"]
@@ -730,8 +753,12 @@ CONVEX_CHILDREN = [
         normal=[0.3, 0.0, 1.0],
         u_axis=[1.0, 0.0, 0.0],
         thickness_A=20.0,
-        footprint={"kind": "rectangle", "half_u_A": 110.0, "half_v_A": 90.0,
-                   "clips": [{"normal_uv": [1.0, -1.0], "offset_A": 60.0}]},
+        footprint={
+            "kind": "rectangle",
+            "half_u_A": 110.0,
+            "half_v_A": 90.0,
+            "clips": [{"normal_uv": [1.0, -1.0], "offset_A": 60.0}],
+        },
     ),
     dict(
         id="disc_slab",
@@ -940,10 +967,17 @@ def engine_partition(document, tilt_deg, monkeypatch, origin=(0.37, 0.29)):
     monkeypatch.setattr(E, "set_region_shape", region_shape)
     monkeypatch.setattr(E, "set_sample_shape", sample_shape)
     centre = np.array([PN * PDX / 2, PN * PDX / 2, 40.0])
-    shape = {"type": "cuboid", "cuboid": {"length_x": 4000.0, "length_y": 4000.0, "length_z": 80.0}}
+    shape = {
+        "type": "cuboid",
+        "cuboid": {"length_x": 4000.0, "length_y": 4000.0, "length_z": 80.0},
+    }
     config = parakeet.config.load(
         {
-            "sample": {"box": [PN * PDX, PN * PDX, 80.0], "centre": centre.tolist(), "shape": shape},
+            "sample": {
+                "box": [PN * PDX, PN * PDX, 80.0],
+                "centre": centre.tolist(),
+                "shape": shape,
+            },
             "simulation": {
                 "ice": True,
                 "seed": 7,
@@ -959,11 +993,22 @@ def engine_partition(document, tilt_deg, monkeypatch, origin=(0.37, 0.29)):
     sample = types.SimpleNamespace(regions=regions, centre=centre, shape=shape)
     scan = types.SimpleNamespace(image_number=[0], is_uniform_angular_scan=False)
     fake = types.SimpleNamespace(
-        input=types.SimpleNamespace(nx=PN, ny=PN, spec_lx=PN * PDX, spec_ly=PN * PDX, spec_dz=3.0)
+        input=types.SimpleNamespace(
+            nx=PN, ny=PN, spec_lx=PN * PDX, spec_ly=PN * PDX, spec_dz=3.0
+        )
     )
     rot = Rotation.from_rotvec([0.0, np.radians(tilt_deg), 0.0])
     masker = E.SimulationEngine.multi_region_masker(
-        fake, 0, PDX, origin, 0.0, rot.as_rotvec(), (0.0, 0.0, 0.0), sample, scan, simulation
+        fake,
+        0,
+        PDX,
+        origin,
+        0.0,
+        rot.as_rotvec(),
+        (0.0, 0.0, 0.0),
+        sample,
+        scan,
+        simulation,
     )
     assert masker.num_regions() == len(slots)
     # a sample point p sits at R (p - c) + c - (origin, 0) on the grid
@@ -1000,11 +1045,15 @@ def owner_partition(masker, slots, rot, centre, t, regions, zs, ze):
         # the engine's own composition, as the simulation runs it
         for s in range(len(slots)):
             if slot_index[s] >= 0:
-                f_eng[slot_index[s]] = multem.compute_region_fraction_engine(masker, s, zs, ze, True)
+                f_eng[slot_index[s]] = multem.compute_region_fraction_engine(
+                    masker, s, zs, ze, True
+                )
     else:
         # an engine before it: the legacy composition, from each shape's fraction
         f_shape = [
-            np.array(multem.compute_fraction_engine(masker.region(s).shape, zs, ze, 4, True))
+            np.array(
+                multem.compute_fraction_engine(masker.region(s).shape, zs, ze, 4, True)
+            )
             for s in range(len(slots))
         ]
         for s in range(len(slots)):
@@ -1020,7 +1069,9 @@ def owner_partition(masker, slots, rot, centre, t, regions, zs, ze):
         cuts.append(np.where(np.isfinite(c), np.clip(c, 0.0, length), length))
     cuts = np.sort(np.concatenate(cuts, axis=1), axis=1)
     mids, lens = 0.5 * (cuts[:, 1:] + cuts[:, :-1]), cuts[:, 1:] - cuts[:, :-1]
-    own = R.owner(regs, (p0[:, None, :] + mids[..., None] * d).reshape(-1, 3)).reshape(mids.shape)
+    own = R.owner(regs, (p0[:, None, :] + mids[..., None] * d).reshape(-1, 3)).reshape(
+        mids.shape
+    )
     f_ref = np.array([(lens * (own == r.index)).sum(axis=1) / length for r in regs])
     return eng, ref, tie, f_eng, f_ref, regs
 
@@ -1039,7 +1090,9 @@ def clearance(f_ref):
 
 
 @pytest.mark.parametrize("tilt", [0.0, 40.0])
-def test_overlapping_siblings_and_negative_priorities_partition_as_owner(tilt, monkeypatch):
+def test_overlapping_siblings_and_negative_priorities_partition_as_owner(
+    tilt, monkeypatch
+):
     # Two sibling cut ellipsoids in a slab overlap in a band 12 A (12 px)
     # wide: the one at priority 0 must own the band, the one at -1 the rest.
     # A sphere at -2 inside the -1 sibling is outranked by its own parent and
@@ -1049,19 +1102,52 @@ def test_overlapping_siblings_and_negative_priorities_partition_as_owner(tilt, m
         pytest.skip("this engine has no convex regions")
     I3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
     document = doc(
-        box("slab", -FAR, PN + FAR, y0=-FAR, y1=PN + FAR, z0=10.0, z1=70.0, priority=-1),
-        dict(id="low", kind="ellipsoid", material="dense", parent="slab", priority=-1,
-             centre_A=[30.0, 48.0, 40.0], semi_axes_A=[40.0, 60.0, 25.0], axes=I3,
-             cuts=[{"normal": [1.0, 0.0, 0.0], "offset_A": 24.0}]),     # x <= 54
-        dict(id="high", kind="ellipsoid", material="denser", parent="slab", priority=0,
-             centre_A=[66.0, 48.0, 40.0], semi_axes_A=[40.0, 60.0, 25.0], axes=I3,
-             cuts=[{"normal": [-1.0, 0.0, 0.0], "offset_A": 24.0}]),    # x >= 42
-        dict(id="inside_low", kind="sphere", material="denser", parent="low", priority=-2,
-             centre_A=[25.0, 48.0, 40.0], radius_A=8.0),
-        dict(id="surface", kind="sphere", material="dense", priority=-2,
-             centre_A=[48.0, 30.0, 72.0], radius_A=10.0),
+        box(
+            "slab", -FAR, PN + FAR, y0=-FAR, y1=PN + FAR, z0=10.0, z1=70.0, priority=-1
+        ),
+        dict(
+            id="low",
+            kind="ellipsoid",
+            material="dense",
+            parent="slab",
+            priority=-1,
+            centre_A=[30.0, 48.0, 40.0],
+            semi_axes_A=[40.0, 60.0, 25.0],
+            axes=I3,
+            cuts=[{"normal": [1.0, 0.0, 0.0], "offset_A": 24.0}],
+        ),  # x <= 54
+        dict(
+            id="high",
+            kind="ellipsoid",
+            material="denser",
+            parent="slab",
+            priority=0,
+            centre_A=[66.0, 48.0, 40.0],
+            semi_axes_A=[40.0, 60.0, 25.0],
+            axes=I3,
+            cuts=[{"normal": [-1.0, 0.0, 0.0], "offset_A": 24.0}],
+        ),  # x >= 42
+        dict(
+            id="inside_low",
+            kind="sphere",
+            material="denser",
+            parent="low",
+            priority=-2,
+            centre_A=[25.0, 48.0, 40.0],
+            radius_A=8.0,
+        ),
+        dict(
+            id="surface",
+            kind="sphere",
+            material="dense",
+            priority=-2,
+            centre_A=[48.0, 30.0, 72.0],
+            radius_A=10.0,
+        ),
     )
-    masker, slots, rot, centre, t, regions = engine_partition(document, tilt, monkeypatch)
+    masker, slots, rot, centre, t, regions = engine_partition(
+        document, tilt, monkeypatch
+    )
     hard = double = clear_tested = 0
     owned_by = {}
     for z in (20.0, 31.0, 40.0, 52.0, 66.0, 71.0, 76.0):
@@ -1072,9 +1158,11 @@ def test_overlapping_siblings_and_negative_priorities_partition_as_owner(tilt, m
         double += int(((eng == -2) & ~tie).sum())
         clear = clearance(f_ref)
         clear_tested += int(clear.sum())
-        assert np.array_equal(f_eng[:, clear], f_ref[:, clear]), (
-            "z %.0f: %d clearance pixels differ"
-            % (z, int(np.any(f_eng[:, clear] != f_ref[:, clear], axis=0).sum()))
+        assert np.array_equal(
+            f_eng[:, clear], f_ref[:, clear]
+        ), "z %.0f: %d clearance pixels differ" % (
+            z,
+            int(np.any(f_eng[:, clear] != f_ref[:, clear], axis=0).sum()),
         )
         for r in regs:
             owned_by[r.id] = owned_by.get(r.id, 0) + int((ref == r.index).sum())
@@ -1094,15 +1182,42 @@ def test_layered_siblings_have_exact_fractions_across_the_band(monkeypatch):
         pytest.skip("this engine has no convex regions")
     I3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
     document = doc(
-        box("slab", -FAR, PN + FAR, y0=-FAR, y1=PN + FAR, z0=-200.0, z1=280.0, priority=-1),
-        dict(id="low", kind="ellipsoid", material="dense", parent="slab", priority=-1,
-             centre_A=[-60.0, 48.0, 40.0], semi_axes_A=[130.0, 400.0, 230.0], axes=I3,
-             cuts=[{"normal": [1.0, 0.0, 0.0], "offset_A": 114.0}]),    # x <= 54
-        dict(id="high", kind="ellipsoid", material="denser", parent="slab", priority=0,
-             centre_A=[156.0, 48.0, 40.0], semi_axes_A=[130.0, 400.0, 230.0], axes=I3,
-             cuts=[{"normal": [-1.0, 0.0, 0.0], "offset_A": 114.0}]),   # x >= 42
+        box(
+            "slab",
+            -FAR,
+            PN + FAR,
+            y0=-FAR,
+            y1=PN + FAR,
+            z0=-200.0,
+            z1=280.0,
+            priority=-1,
+        ),
+        dict(
+            id="low",
+            kind="ellipsoid",
+            material="dense",
+            parent="slab",
+            priority=-1,
+            centre_A=[-60.0, 48.0, 40.0],
+            semi_axes_A=[130.0, 400.0, 230.0],
+            axes=I3,
+            cuts=[{"normal": [1.0, 0.0, 0.0], "offset_A": 114.0}],
+        ),  # x <= 54
+        dict(
+            id="high",
+            kind="ellipsoid",
+            material="denser",
+            parent="slab",
+            priority=0,
+            centre_A=[156.0, 48.0, 40.0],
+            semi_axes_A=[130.0, 400.0, 230.0],
+            axes=I3,
+            cuts=[{"normal": [-1.0, 0.0, 0.0], "offset_A": 114.0}],
+        ),  # x >= 42
     )
-    masker, slots, rot, centre, t, regions = engine_partition(document, 40.0, monkeypatch)
+    masker, slots, rot, centre, t, regions = engine_partition(
+        document, 40.0, monkeypatch
+    )
     tested = 0
     for z in (25.0, 40.0, 55.0):
         eng, ref, tie, f_eng, f_ref, regs = owner_partition(
@@ -1116,7 +1231,10 @@ def test_layered_siblings_have_exact_fractions_across_the_band(monkeypatch):
 
 
 def needs_interval_composition():
-    if not engine_features(multem)["convex_regions"] or not engine_features(multem)["interval_composition"]:
+    if (
+        not engine_features(multem)["convex_regions"]
+        or not engine_features(multem)["interval_composition"]
+    ):
         pytest.skip("this engine has no interval composition of fractions")
 
 
@@ -1130,22 +1248,60 @@ def test_abutting_and_nested_regions_have_exact_fractions(tilt, monkeypatch):
     needs_interval_composition()
     I3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
     document = doc(
-        box("slab", -FAR, PN + FAR, y0=-FAR, y1=PN + FAR, z0=10.0, z1=70.0, priority=-1),
-        dict(id="cell_a", kind="ellipsoid", material="dense", parent="slab",
-             centre_A=[20.0, 48.0, 40.0], semi_axes_A=[60.0, 80.0, 28.0], axes=I3,
-             cuts=[{"normal": [1.0, 0.0, 0.0], "offset_A": 28.37}]),     # x <= 48.37
-        dict(id="cell_b", kind="ellipsoid", material="dense", parent="slab",
-             centre_A=[76.0, 48.0, 40.0], semi_axes_A=[60.0, 80.0, 28.0], axes=I3,
-             cuts=[{"normal": [-1.0, 0.0, 0.0], "offset_A": 27.63}]),    # x >= 48.37
-        dict(id="organelle", kind="ellipsoid", material="denser", parent="cell_a",
-             centre_A=[30.0, 40.0, 41.0], semi_axes_A=[12.0, 14.0, 10.0], axes=I3),
-        dict(id="bilayer", kind="ellipsoidal_shell", material="dense", parent="organelle",
-             centre_A=[30.0, 40.0, 41.0], semi_axes_A=[12.0, 14.0, 10.0], axes=I3,
-             inner={"mode": "offset", "thickness_A": 4.0}),
-        dict(id="ice", kind="sphere", material="dense", priority=-2,
-             centre_A=[60.0, 60.0, 74.0], radius_A=9.0),
+        box(
+            "slab", -FAR, PN + FAR, y0=-FAR, y1=PN + FAR, z0=10.0, z1=70.0, priority=-1
+        ),
+        dict(
+            id="cell_a",
+            kind="ellipsoid",
+            material="dense",
+            parent="slab",
+            centre_A=[20.0, 48.0, 40.0],
+            semi_axes_A=[60.0, 80.0, 28.0],
+            axes=I3,
+            cuts=[{"normal": [1.0, 0.0, 0.0], "offset_A": 28.37}],
+        ),  # x <= 48.37
+        dict(
+            id="cell_b",
+            kind="ellipsoid",
+            material="dense",
+            parent="slab",
+            centre_A=[76.0, 48.0, 40.0],
+            semi_axes_A=[60.0, 80.0, 28.0],
+            axes=I3,
+            cuts=[{"normal": [-1.0, 0.0, 0.0], "offset_A": 27.63}],
+        ),  # x >= 48.37
+        dict(
+            id="organelle",
+            kind="ellipsoid",
+            material="denser",
+            parent="cell_a",
+            centre_A=[30.0, 40.0, 41.0],
+            semi_axes_A=[12.0, 14.0, 10.0],
+            axes=I3,
+        ),
+        dict(
+            id="bilayer",
+            kind="ellipsoidal_shell",
+            material="dense",
+            parent="organelle",
+            centre_A=[30.0, 40.0, 41.0],
+            semi_axes_A=[12.0, 14.0, 10.0],
+            axes=I3,
+            inner={"mode": "offset", "thickness_A": 4.0},
+        ),
+        dict(
+            id="ice",
+            kind="sphere",
+            material="dense",
+            priority=-2,
+            centre_A=[60.0, 60.0, 74.0],
+            radius_A=9.0,
+        ),
     )
-    masker, slots, rot, centre, t, regions = engine_partition(document, tilt, monkeypatch)
+    masker, slots, rot, centre, t, regions = engine_partition(
+        document, tilt, monkeypatch
+    )
     worst, tested = 0.0, 0
     for z in np.arange(14.0, 84.0, 3.0):
         eng, ref, tie, f_eng, f_ref, regs = owner_partition(
@@ -1153,7 +1309,9 @@ def test_abutting_and_nested_regions_have_exact_fractions(tilt, monkeypatch):
         )
         edge = ~clearance(f_ref)
         tested += int(edge.sum())
-        worst = max(worst, float(np.abs(f_eng - f_ref)[:, edge].max()) if edge.any() else 0.0)
+        worst = max(
+            worst, float(np.abs(f_eng - f_ref)[:, edge].max()) if edge.any() else 0.0
+        )
     assert tested > 1000
     assert worst < 1e-6, worst
 
@@ -1166,24 +1324,59 @@ def test_pruning_the_paint_plan_leaves_the_labels_unchanged(monkeypatch):
 
     I3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
     document = doc(
-        box("slab", -FAR, PN + FAR, y0=-FAR, y1=PN + FAR, z0=10.0, z1=70.0, priority=-1),
-        dict(id="cell", kind="ellipsoid", material="dense", parent="slab",
-             centre_A=[48.0, 48.0, 40.0], semi_axes_A=[45.0, 45.0, 28.0], axes=I3),
-        dict(id="organelle", kind="ellipsoid", material="denser", parent="cell",
-             centre_A=[40.0, 50.0, 41.0], semi_axes_A=[16.0, 14.0, 12.0], axes=I3),
-        dict(id="bilayer", kind="ellipsoidal_shell", material="dense", parent="organelle",
-             centre_A=[40.0, 50.0, 41.0], semi_axes_A=[16.0, 14.0, 12.0], axes=I3,
-             inner={"mode": "offset", "thickness_A": 4.0}),
-        dict(id="ice", kind="sphere", material="dense", priority=-2,
-             centre_A=[48.0, 48.0, 72.0], radius_A=10.0),
+        box(
+            "slab", -FAR, PN + FAR, y0=-FAR, y1=PN + FAR, z0=10.0, z1=70.0, priority=-1
+        ),
+        dict(
+            id="cell",
+            kind="ellipsoid",
+            material="dense",
+            parent="slab",
+            centre_A=[48.0, 48.0, 40.0],
+            semi_axes_A=[45.0, 45.0, 28.0],
+            axes=I3,
+        ),
+        dict(
+            id="organelle",
+            kind="ellipsoid",
+            material="denser",
+            parent="cell",
+            centre_A=[40.0, 50.0, 41.0],
+            semi_axes_A=[16.0, 14.0, 12.0],
+            axes=I3,
+        ),
+        dict(
+            id="bilayer",
+            kind="ellipsoidal_shell",
+            material="dense",
+            parent="organelle",
+            centre_A=[40.0, 50.0, 41.0],
+            semi_axes_A=[16.0, 14.0, 12.0],
+            axes=I3,
+            inner={"mode": "offset", "thickness_A": 4.0},
+        ),
+        dict(
+            id="ice",
+            kind="sphere",
+            material="dense",
+            priority=-2,
+            centre_A=[48.0, 48.0, 72.0],
+            radius_A=10.0,
+        ),
     )
     labels = {}
     for prune in (True, False):
         real = R.paint_plan
-        monkeypatch.setattr(R, "paint_plan", lambda regions, prune=prune, _real=real: _real(regions, prune))
+        monkeypatch.setattr(
+            R,
+            "paint_plan",
+            lambda regions, prune=prune, _real=real: _real(regions, prune),
+        )
         masker, *_ = engine_partition(document, 30.0, monkeypatch)
         labels[prune] = [
-            np.array(multem.compute_region_labels_engine(masker, z - 1.5, z + 1.5, True))
+            np.array(
+                multem.compute_region_labels_engine(masker, z - 1.5, z + 1.5, True)
+            )
             for z in np.arange(8.0, 86.0, 3.0)
         ]
         monkeypatch.setattr(R, "paint_plan", real)

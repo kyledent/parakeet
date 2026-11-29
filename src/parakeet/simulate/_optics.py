@@ -25,6 +25,7 @@ from parakeet.microscope import Microscope
 from parakeet.scan import Scan
 from functools import singledispatch
 from parakeet.simulate.simulation import Simulation
+
 try:  # optional at import: parakeet.sample.check_regions must import without CUDA
     import multem
 except Exception:  # ImportError, or the extension failing to load (no libcuda)
@@ -329,7 +330,12 @@ class OpticsImageSimulator(object):
                 )
             else:
                 mu_lost, mu_band = parakeet.elastic.missing_cross_sections(
-                    n, energy, detector.pixel_size, q_acc, settings["model"], ratio=ratio
+                    n,
+                    energy,
+                    detector.pixel_size,
+                    q_acc,
+                    settings["model"],
+                    ratio=ratio,
                 )
             # The band is removed from the wave too; with the halo on it comes
             # back, displaced, as intensity
@@ -350,17 +356,28 @@ class OpticsImageSimulator(object):
                 "sq_ratio": (
                     "none (independent atoms)"
                     if ratio is None
-                    else ratio.record(n, energy, detector.pixel_size, q_acc, settings["model"])
+                    else ratio.record(
+                        n, energy, detector.pixel_size, q_acc, settings["model"]
+                    )
                 ),
             }
             if material in weights:
-                constants[material]["sq_ratio"]["orientation_weight"] = weights[material]
-            if ratio is not None and constants[material]["sq_ratio"]["band_below_q_min"]:
+                constants[material]["sq_ratio"]["orientation_weight"] = weights[
+                    material
+                ]
+            if (
+                ratio is not None
+                and constants[material]["sq_ratio"]["band_below_q_min"]
+            ):
                 logger.warning(
                     "elastic_out: %s's ratio table is trusted from q %.4f 1/A (4 / its "
                     "thinnest slab), above the band's lower edge %.4f; below it the "
                     "table's first value is held"
-                    % (material, ratio.q_min, constants[material]["sq_ratio"]["band_lower_edge_q"])
+                    % (
+                        material,
+                        ratio.q_min,
+                        constants[material]["sq_ratio"]["band_lower_edge_q"],
+                    )
                 )
         if uncovered:
             logger.warning(

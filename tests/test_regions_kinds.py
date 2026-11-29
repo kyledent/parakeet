@@ -489,7 +489,10 @@ CONVEX_EXTRA = [
         centre_A=[2, -1, 4],
         semi_axes_A=[12, 9, 7],
         axes=rot_z(25),
-        cuts=[{"normal": [0, 0, 1], "offset_A": 3}, {"normal": [1, -1, 0.5], "offset_A": 5}],
+        cuts=[
+            {"normal": [0, 0, 1], "offset_A": 3},
+            {"normal": [1, -1, 0.5], "offset_A": 5},
+        ],
         inner={"mode": "scale", "factor": 0.7},
         cut_offset_A=1.5,
     ),
@@ -521,9 +524,7 @@ CONVEX_EXTRA = [
 ]
 
 
-@pytest.mark.parametrize(
-    "entry", KINDS_SAMPLE + CONVEX_EXTRA, ids=lambda e: e["id"]
-)
+@pytest.mark.parametrize("entry", KINDS_SAMPLE + CONVEX_EXTRA, ids=lambda e: e["id"])
 def test_the_convex_form_is_the_shape(entry):
     # The engine's convex set (a quadric and half-spaces, less an inner set)
     # holds exactly the points contains() does, off the surfaces
@@ -554,7 +555,10 @@ def test_a_membrane_thin_shell_is_sampled_for_nesting():
         centre_A=[0, 0, 0],
         semi_axes_A=[21000, 17000, 17000],
         axes=rot_z(20),
-        cuts=[{"normal": [0, 0, 1], "offset_A": 900}, {"normal": [0, 0, -1], "offset_A": 900}],
+        cuts=[
+            {"normal": [0, 0, 1], "offset_A": 900},
+            {"normal": [0, 0, -1], "offset_A": 900},
+        ],
     )
     bilayer = dict(
         cell,
@@ -664,7 +668,9 @@ def test_the_engine_plane_limit_is_named_when_clipping():
     ]
     many = dict(CLIP_CHILDREN[1], cuts=cuts)
     medium, regions = R.parse(clip_doc(many))
-    with pytest.raises(R.RegionsError, match="more than the engine's %d" % R.MAX_CONVEX_PLANES):
+    with pytest.raises(
+        R.RegionsError, match="more than the engine's %d" % R.MAX_CONVEX_PLANES
+    ):
         R.clip_plan(regions)
 
 
@@ -678,7 +684,9 @@ def test_support_bounds_the_shape(entry):
     pts = lo + (hi - lo) * rng.random((400000, 3))
     pts = pts[R.contains(region, pts)]
     size = float(np.max(hi - lo))
-    uncut = not region.geometry.get("cuts") and not region.geometry.get("footprint", {}).get("clips")
+    uncut = not region.geometry.get("cuts") and not region.geometry.get(
+        "footprint", {}
+    ).get("clips")
     for n in rng.normal(size=(12, 3)):
         n /= np.linalg.norm(n)
         h, reached = R.support(region, n), float(np.max(pts @ n))
@@ -703,7 +711,9 @@ def test_the_plane_limit_comes_from_the_engine():
         for t in np.linspace(0, 2 * np.pi, 16, endpoint=False)
     ]
     medium, regions = R.parse(clip_doc(dict(CLIP_CHILDREN[1], cuts=cuts)))
-    with pytest.raises(R.RegionsError, match="18 half-spaces .* more than the engine's 16"):
+    with pytest.raises(
+        R.RegionsError, match="18 half-spaces .* more than the engine's 16"
+    ):
         R.clip_plan(regions, max_planes=16)
     assert len(R.clip_plan(regions, max_planes=32)["cell"]) == 2
 
@@ -733,9 +743,9 @@ def test_check_regions_reports_every_finding(tmp_path):
     assert str(error.value).startswith(findings[0]["message"])
     assert "(and 1 more" in str(error.value)
     # the same document with room for the planes leaves only the poke-out
-    assert [f["reason"] for f in parakeet.sample.check_regions(document, max_planes=32)] == [
-        "outside_curved_ancestor"
-    ]
+    assert [
+        f["reason"] for f in parakeet.sample.check_regions(document, max_planes=32)
+    ] == ["outside_curved_ancestor"]
 
 
 def test_check_regions_on_a_clean_document_and_without_clipping():
@@ -744,19 +754,34 @@ def test_check_regions_on_a_clean_document_and_without_clipping():
     assert parakeet.sample.check_regions(clip_doc(*CLIP_CHILDREN, VACUOLE)) == []
     # without containment: clip, a child outside its parent is a finding
     findings = parakeet.sample.check_regions(doc(TILTED_SLAB, CLIP_CHILDREN[1]))
-    assert [(f["region"], f["reason"]) for f in findings] == [("cell", "outside_parent")]
+    assert [(f["region"], f["reason"]) for f in findings] == [
+        ("cell", "outside_parent")
+    ]
     assert parakeet.sample.check_regions('{"schema": "nope"}')[0]["reason"] == "parse"
 
 
 def test_the_check_regions_command(tmp_path, capsys):
     import json
-    from parakeet.command_line.sample._check_regions import check_regions_impl, get_parser
+    from parakeet.command_line.sample._check_regions import (
+        check_regions_impl,
+        get_parser,
+    )
 
     clean, bad = tmp_path / "clean.json", tmp_path / "bad.json"
     clean.write_text(json.dumps(clip_doc(*CLIP_CHILDREN)))
-    bad.write_text(json.dumps(clip_doc(CLIP_CHILDREN[1], dict(VACUOLE, semi_axes_A=[70, 15, 25]))))
-    assert check_regions_impl(get_parser().parse_args([str(clean), "--max-planes", "16"])) == 0
-    assert check_regions_impl(get_parser().parse_args([str(bad), "--max-planes", "16", "--json"])) == 1
+    bad.write_text(
+        json.dumps(clip_doc(CLIP_CHILDREN[1], dict(VACUOLE, semi_axes_A=[70, 15, 25])))
+    )
+    assert (
+        check_regions_impl(get_parser().parse_args([str(clean), "--max-planes", "16"]))
+        == 0
+    )
+    assert (
+        check_regions_impl(
+            get_parser().parse_args([str(bad), "--max-planes", "16", "--json"])
+        )
+        == 1
+    )
     first, _, rest = capsys.readouterr().out.partition("\n")
     assert first.startswith("0 findings (max_planes 16, --max-planes")
     out = json.loads(rest)
@@ -776,8 +801,13 @@ def test_a_regions_own_planes_count_against_the_budget():
 
     for document in (doc(cell), dict(doc(cell), containment="clip")):
         findings = parakeet.sample.check_regions(document, max_planes=16)
-        assert [(f["region"], f["reason"]) for f in findings] == [("cell", "plane_budget")]
-        assert "17 half-spaces (17 of its own, 0 from its ancestors)" in findings[0]["message"]
+        assert [(f["region"], f["reason"]) for f in findings] == [
+            ("cell", "plane_budget")
+        ]
+        assert (
+            "17 half-spaces (17 of its own, 0 from its ancestors)"
+            in findings[0]["message"]
+        )
         assert parakeet.sample.check_regions(document, max_planes=32) == []
 
 
@@ -810,10 +840,14 @@ def test_the_check_runs_without_the_engine(tmp_path):
         "sys.exit(cli._check_regions.check_regions_impl(\n"
         "    cli._check_regions.get_parser().parse_args([sys.argv[1], '--json'])))\n"
     )
-    run = subprocess.run([sys.executable, "-c", code, str(path)], capture_output=True, text=True)
+    run = subprocess.run(
+        [sys.executable, "-c", code, str(path)], capture_output=True, text=True
+    )
     assert run.returncode == 0, run.stderr[-2000:]
     out = json.loads(run.stdout)
     assert out["max_planes"] == R.MAX_CONVEX_PLANES
-    assert out["max_planes_source"].startswith("default: the engine could not be imported")
+    assert out["max_planes_source"].startswith(
+        "default: the engine could not be imported"
+    )
     assert out["engine_feature_checked"] is False
     assert out["findings"] == []

@@ -28,8 +28,20 @@ def test_region_keys_follow_the_id():
 
 
 def test_regions_outside_the_columns_are_dropped_in_document_order():
-    _, regions = R.parse(doc(sphere("a", 100, 100, 0), sphere("far", 5000, 100, 0), sphere("b", 300, 300, 0)))
-    kept = regions_in_columns(regions, (200.0, 200.0, 0.0), (0, 0, 0), lambda p: np.asarray(p, float), (400, 400))
+    _, regions = R.parse(
+        doc(
+            sphere("a", 100, 100, 0),
+            sphere("far", 5000, 100, 0),
+            sphere("b", 300, 300, 0),
+        )
+    )
+    kept = regions_in_columns(
+        regions,
+        (200.0, 200.0, 0.0),
+        (0, 0, 0),
+        lambda p: np.asarray(p, float),
+        (400, 400),
+    )
     assert [r.id for r in kept] == ["a", "b"]
 
 
@@ -38,12 +50,22 @@ def test_the_cull_follows_the_tilt():
     # it swings 779 A along x, out of a 400 A field
     _, regions = R.parse(doc(sphere("up", 200, 200, 900, r=20)))
     place = lambda p: np.asarray(p, float)  # noqa: E731
-    flat = regions_in_columns(regions, (200.0, 200.0, 0.0), (0, 0, 0), place, (400, 400))
-    tilted = regions_in_columns(regions, (200.0, 200.0, 0.0), (0, math.radians(60), 0), place, (400, 400))
+    flat = regions_in_columns(
+        regions, (200.0, 200.0, 0.0), (0, 0, 0), place, (400, 400)
+    )
+    tilted = regions_in_columns(
+        regions, (200.0, 200.0, 0.0), (0, math.radians(60), 0), place, (400, 400)
+    )
     assert [r.id for r in flat] == ["up"] and tilted == []
 
 
 def test_a_region_touching_the_columns_is_kept():
     _, regions = R.parse(doc(sphere("edge", 440, 200, 0, r=50)))
-    kept = regions_in_columns(regions, (200.0, 200.0, 0.0), (0, 0, 0), lambda p: np.asarray(p, float), (400, 400))
+    kept = regions_in_columns(
+        regions,
+        (200.0, 200.0, 0.0),
+        (0, 0, 0),
+        lambda p: np.asarray(p, float),
+        (400, 400),
+    )
     assert [r.id for r in kept] == ["edge"]

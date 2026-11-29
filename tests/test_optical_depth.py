@@ -393,18 +393,40 @@ def crowded(tilt_deg=0.0):
     """A slab with nested spheres and an ellipsoid inside the field, and regions
     whose bounds no ray of it meets (far along x and y, beyond the field)"""
     inside = [
-        dict(id="s%d" % i, kind="sphere", material=("dense", "water")[i % 2],
-             parent="w", centre_A=[80.0 + 60 * i, 120.0 + 25 * i, 100.0], radius_A=30.0)
+        dict(
+            id="s%d" % i,
+            kind="sphere",
+            material=("dense", "water")[i % 2],
+            parent="w",
+            centre_A=[80.0 + 60 * i, 120.0 + 25 * i, 100.0],
+            radius_A=30.0,
+        )
         for i in range(5)
     ]
     far = [
-        dict(id="f%d" % i, kind="sphere", material="dense", centre_A=[5000.0 + 900 * i, -4000.0, 100.0],
-             radius_A=200.0)
+        dict(
+            id="f%d" % i,
+            kind="sphere",
+            material="dense",
+            centre_A=[5000.0 + 900 * i, -4000.0, 100.0],
+            radius_A=200.0,
+        )
         for i in range(4)
     ]
-    ell = dict(id="e", kind="ellipsoid", material="dense", parent="w", centre_A=[300.0, 300.0, 100.0],
-               semi_axes_A=[60.0, 30.0, 20.0], axes=[[1, 0, 0], [0, 1, 0], [0, 0, 1]])
-    return doc(slab("w", -5000, 5000, "water"), *inside, ell, *far), (0.0, math.radians(tilt_deg), 0.0)
+    ell = dict(
+        id="e",
+        kind="ellipsoid",
+        material="dense",
+        parent="w",
+        centre_A=[300.0, 300.0, 100.0],
+        semi_axes_A=[60.0, 30.0, 20.0],
+        axes=[[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    )
+    return doc(slab("w", -5000, 5000, "water"), *inside, ell, *far), (
+        0.0,
+        math.radians(tilt_deg),
+        0.0,
+    )
 
 
 @pytest.mark.parametrize("tilt", [0.0, 50.0])
@@ -445,7 +467,18 @@ def test_each_worker_process_runs_its_libraries_single_threaded(monkeypatch):
         pytest.skip("needs /proc to count a worker's threads")
     monkeypatch.setattr(I, "_exact_chunk", _chunk_with_one_thread_per_library)
     document, orientation = crowded(50.0)
-    args = (R.parse(document), SHAPE, CENTRE, orientation, (0, 0, 0), (0, 0), 200, 200, 0, 2.0)
+    args = (
+        R.parse(document),
+        SHAPE,
+        CENTRE,
+        orientation,
+        (0, 0, 0),
+        (0, 0),
+        200,
+        200,
+        0,
+        2.0,
+    )
     # the parent's pools at 4 threads, as an unconfigured machine would have them
     with threadpoolctl.threadpool_limits(limits=4):
         parent = [p["num_threads"] for p in threadpoolctl.threadpool_info()]
@@ -459,7 +492,18 @@ def test_each_worker_process_runs_its_libraries_single_threaded(monkeypatch):
 def test_worker_processes_give_the_same_exact_maps(workers):
     document, orientation = crowded(50.0)
     kw = dict(stride=1, step=0.5, exact=True)
-    args = (R.parse(document), SHAPE, CENTRE, orientation, (0, 0, 0), (0, 0), 200, 200, 0, 2.0)
+    args = (
+        R.parse(document),
+        SHAPE,
+        CENTRE,
+        orientation,
+        (0, 0, 0),
+        (0, 0),
+        200,
+        200,
+        0,
+        2.0,
+    )
     one = I.path_length_maps(*args, **kw)
     many = I.path_length_maps(*args, workers=workers, **kw)
     assert one.keys() == many.keys()

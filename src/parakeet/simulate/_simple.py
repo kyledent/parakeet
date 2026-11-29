@@ -102,9 +102,7 @@ class SimpleImageSimulator(object):
         simulate.input.spec_lz = np.max(self.atoms.data["z"])
 
         # Set the atoms in the input after translating them for the offset
-        simulate.input.spec_atoms = self.atoms.translate(
-            (offset, offset, 0)
-        ).to_multem(
+        simulate.input.spec_atoms = self.atoms.translate((offset, offset, 0)).to_multem(
             charges=parakeet.sample.engine_charges(self.atoms, self.simulation)
         )
 

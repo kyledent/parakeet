@@ -224,7 +224,12 @@ def regions_in_columns(regions, centre, rotation, place, extent, slack=1.0):
     for r in regions:
         lo, hi = parakeet.sample._regions.bounds(r)
         corners = np.array(
-            [[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+            [
+                [x, y, z]
+                for x in (lo[0], hi[0])
+                for y in (lo[1], hi[1])
+                for z in (lo[2], hi[2])
+            ]
         )
         p = rot.apply(corners - c) + c + shift
         if (
@@ -261,10 +266,14 @@ def set_region_shape(masker, region, place, clip_planes=None):
         t = np.asarray(place(np.zeros(3)), dtype=float)
 
         def planes(f):
-            return [(*map(float, n), float(d + np.asarray(n) @ t)) for n, d in f["planes"]]
+            return [
+                (*map(float, n), float(d + np.asarray(n) @ t)) for n, d in f["planes"]
+            ]
 
         def quadric(f):
-            return [] if f["A"] is None else [float(x) for x in np.asarray(f["A"]).ravel()]
+            return (
+                [] if f["A"] is None else [float(x) for x in np.asarray(f["A"]).ravel()]
+            )
 
         inner = g["inner"]
         masker.set_convex(
@@ -273,7 +282,11 @@ def set_region_shape(masker, region, place, clip_planes=None):
             planes(g),
             inner is not None,
             quadric(inner) if inner is not None else [],
-            tuple(map(float, place(inner["centre"]))) if inner is not None else (0.0, 0.0, 0.0),
+            (
+                tuple(map(float, place(inner["centre"])))
+                if inner is not None
+                else (0.0, 0.0, 0.0)
+            ),
             planes(inner) if inner is not None else [],
         )
         return
@@ -993,9 +1006,10 @@ class SimulationEngine(object):
         # subtracts: 'interval' (exact; the default where the engine has it) or
         # 'legacy' (as renders before it, with every outranking region listed)
         composition = simulation.get("region_composition", "interval")
-        interval = composition == "interval" and engine_features(multem)[
-            "interval_composition"
-        ]
+        interval = (
+            composition == "interval"
+            and engine_features(multem)["interval_composition"]
+        )
         if composition == "interval" and not interval:
             logger.warning(
                 "region_composition 'interval' needs an engine with it: composing "
@@ -1057,10 +1071,12 @@ class SimulationEngine(object):
                 len(regions),
                 medium,
                 masker.num_regions(),
-                "keyed (slice origin %.3f A, %d of %d regions in the columns)"
-                % (float(centre[2]), len(regions), n_document)
-                if keyed
-                else "shared",
+                (
+                    "keyed (slice origin %.3f A, %d of %d regions in the columns)"
+                    % (float(centre[2]), len(regions), n_document)
+                    if keyed
+                    else "shared"
+                ),
             )
         )
         return masker

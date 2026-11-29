@@ -658,9 +658,11 @@ class AtomData(object):
             self.data["sigma"].to_numpy(dtype="float32"),
             self.data["occupancy"].to_numpy(dtype="float32"),
             np.zeros(self.data.shape[0], dtype="int32"),
-            self.data["charge"].to_numpy(dtype="int32")
-            if charges
-            else np.zeros(self.data.shape[0], dtype="int32"),
+            (
+                self.data["charge"].to_numpy(dtype="int32")
+                if charges
+                else np.zeros(self.data.shape[0], dtype="int32")
+            ),
         )
 
     def rows(self):

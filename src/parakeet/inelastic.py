@@ -363,9 +363,7 @@ def path_length_maps(
 
     def material_index(points, candidates=None):
         candidates = regs if candidates is None else candidates
-        owner = (
-            R.owner(candidates, points) if candidates else np.full(len(points), -1)
-        )
+        owner = R.owner(candidates, points) if candidates else np.full(len(points), -1)
         index = np.full(len(points), -1)
         for i, r in enumerate(regs):
             if r.material != VACUUM_NAME:

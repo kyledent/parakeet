@@ -1133,8 +1133,12 @@ def support(region, n):
         cu, cv = fp["centre_uv_A"]
         c = g["origin_A"] + cu * u + cv * v
         nN = float(n @ N)
-        return float(n @ c + t / 2 * abs(nN) + fp["radius_A"] * np.sqrt(max(0.0, 1 - nN**2)))
-    raise RegionsError("Region %r (%s) has no support function" % (region.id, region.kind))
+        return float(
+            n @ c + t / 2 * abs(nN) + fp["radius_A"] * np.sqrt(max(0.0, 1 - nN**2))
+        )
+    raise RegionsError(
+        "Region %r (%s) has no support function" % (region.id, region.kind)
+    )
 
 
 def _planes_only(region):
@@ -1188,7 +1192,9 @@ def _summary(findings):
     """One refusal for a list of findings: the first, and how many more"""
     more = len(findings) - 1
     return findings[0]["message"] + (
-        " (and %d more: parakeet.sample.check_regions lists them all)" % more if more else ""
+        " (and %d more: parakeet.sample.check_regions lists them all)" % more
+        if more
+        else ""
     )
 
 
@@ -1203,7 +1209,10 @@ def engine_max_planes():
     try:
         import multem
     except Exception as e:  # ImportError, or the extension's own load failure
-        return MAX_CONVEX_PLANES, "default: the engine could not be imported (%s)" % type(e).__name__
+        return (
+            MAX_CONVEX_PLANES,
+            "default: the engine could not be imported (%s)" % type(e).__name__,
+        )
     f = getattr(multem, "convex_max_planes", None)
     if f is None:
         return MAX_CONVEX_PLANES, "default: the engine does not report a limit"
@@ -1243,25 +1252,42 @@ def _clip_findings(regions):
             if p is None:
                 curved.append(ancestor)
             else:
-                planes += [(n, d) for n, d in p if support(r, n) > d + NESTING_TOLERANCE_A]
+                planes += [
+                    (n, d) for n, d in p if support(r, n) > d + NESTING_TOLERANCE_A
+                ]
             a = ancestor.parent
         if curved:
             pts = _child_samples(r)
             for n, d in planes:
                 pts = pts[pts @ n <= d]
             if len(pts) < NESTING_MIN_INSIDE:
-                findings.append(_finding(r.id, "too_thin_to_check", (
-                    "Region %r: too little of it is left inside its planes-only "
-                    "ancestors to check it against its curved ones" % r.id)))
+                findings.append(
+                    _finding(
+                        r.id,
+                        "too_thin_to_check",
+                        (
+                            "Region %r: too little of it is left inside its planes-only "
+                            "ancestors to check it against its curved ones" % r.id
+                        ),
+                    )
+                )
             else:
                 for c in curved:
                     outside = float(np.mean(~contains(c, pts)))
                     if outside > CLIP_MAX_OUTSIDE_FRACTION:
-                        findings.append(_finding(r.id, "outside_curved_ancestor", (
-                            "Region %r pokes out of its ancestor %r (%s; a fraction %.3g "
-                            "of it, after clipping by its planes-only ancestors). The "
-                            "renderer clips only by boxes and rectangle slabs: make it "
-                            "fit inside %r" % (r.id, c.id, c.kind, outside, c.id))))
+                        findings.append(
+                            _finding(
+                                r.id,
+                                "outside_curved_ancestor",
+                                (
+                                    "Region %r pokes out of its ancestor %r (%s; a fraction %.3g "
+                                    "of it, after clipping by its planes-only ancestors). The "
+                                    "renderer clips only by boxes and rectangle slabs: make it "
+                                    "fit inside %r"
+                                    % (r.id, c.id, c.kind, outside, c.id)
+                                ),
+                            )
+                        )
                         break
         if planes:
             plan[r.id] = planes
@@ -1278,14 +1304,29 @@ def _budget_findings(regions, clips, max_planes):
         form = convex_form(r)
         own, added = len(form["planes"]), len(clips.get(r.id, []))
         if own + added > max_planes:
-            findings.append(_finding(r.id, "plane_budget", (
-                "Region %r would need %d half-spaces (%d of its own, %d from its "
-                "ancestors), more than the engine's %d"
-                % (r.id, own + added, own, added, max_planes))))
+            findings.append(
+                _finding(
+                    r.id,
+                    "plane_budget",
+                    (
+                        "Region %r would need %d half-spaces (%d of its own, %d from its "
+                        "ancestors), more than the engine's %d"
+                        % (r.id, own + added, own, added, max_planes)
+                    ),
+                )
+            )
         elif form["inner"] is not None and len(form["inner"]["planes"]) > max_planes:
-            findings.append(_finding(r.id, "plane_budget", (
-                "Region %r's inner surface would need %d half-spaces, more than "
-                "the engine's %d" % (r.id, len(form["inner"]["planes"]), max_planes))))
+            findings.append(
+                _finding(
+                    r.id,
+                    "plane_budget",
+                    (
+                        "Region %r's inner surface would need %d half-spaces, more than "
+                        "the engine's %d"
+                        % (r.id, len(form["inner"]["planes"]), max_planes)
+                    ),
+                )
+            )
     return findings
 
 
@@ -1329,17 +1370,31 @@ def render_plan(document, max_planes=None, materials=None, convex=None):
                 findings.append(_finding(r.id, "too_thin_to_check", str(e)))
                 continue
             if not inside:
-                findings.append(_finding(r.id, "outside_parent", (
-                    "Region %r is not inside its parent %r. Clipping a child to its "
-                    "parent needs \"containment\": \"clip\" in the document"
-                    % (r.id, r.parent))))
+                findings.append(
+                    _finding(
+                        r.id,
+                        "outside_parent",
+                        (
+                            "Region %r is not inside its parent %r. Clipping a child to its "
+                            'parent needs "containment": "clip" in the document'
+                            % (r.id, r.parent)
+                        ),
+                    )
+                )
     if convex is False:
         for r in regions:
             if _drawn_as_convex(r, clips):
-                findings.append(_finding(r.id, "engine_feature", (
-                    "Region %r (%s%s) needs the engine feature convex_regions, which "
-                    "the installed engine lacks" % (
-                        r.id, r.kind, ", clipped" if r.id in clips else ""))))
+                findings.append(
+                    _finding(
+                        r.id,
+                        "engine_feature",
+                        (
+                            "Region %r (%s%s) needs the engine feature convex_regions, which "
+                            "the installed engine lacks"
+                            % (r.id, r.kind, ", clipped" if r.id in clips else "")
+                        ),
+                    )
+                )
     findings += _budget_findings(regions, clips, max_planes)
     return medium, regions, clips, findings
 
@@ -1503,7 +1558,10 @@ def _ellipsoid_set(centre, R, a, cuts, cut_shift=0.0):
     """The convex set of an ellipsoid (axes R, semi-axes a) and its cuts"""
     A = R @ np.diag(1.0 / np.asarray(a, dtype=float) ** 2) @ R.T
     planes = [
-        (np.asarray(c["normal"], float), float(c["offset_A"] - cut_shift + c["normal"] @ centre))
+        (
+            np.asarray(c["normal"], float),
+            float(c["offset_A"] - cut_shift + c["normal"] @ centre),
+        )
         for c in cuts
     ]
     return {"A": A, "centre": np.asarray(centre, float), "planes": planes}
@@ -1552,7 +1610,13 @@ def convex_form(region):
             "planes": [(a, float(L / 2 + a @ c)), (-a, float(L / 2 - a @ c))],
         }
     elif region.kind == "slab":
-        o, n, u, v, t = (g["origin_A"], g["normal"], g["u_axis"], g["v_axis"], g["thickness_A"])
+        o, n, u, v, t = (
+            g["origin_A"],
+            g["normal"],
+            g["u_axis"],
+            g["v_axis"],
+            g["thickness_A"],
+        )
         planes = [(n, float(t / 2 + n @ o)), (-n, float(t / 2 - n @ o))]
         fp = g["footprint"]
         A, centre = None, np.asarray(o, float)
@@ -1568,7 +1632,9 @@ def convex_form(region):
             planes.append((m, float(c["offset_A"] + m @ o)))
         form = {"A": A, "centre": centre, "planes": planes}
     else:
-        raise RegionsError("Region %r (%s) has no convex form" % (region.id, region.kind))
+        raise RegionsError(
+            "Region %r (%s) has no convex form" % (region.id, region.kind)
+        )
     form.setdefault("inner", None)
     return form
 

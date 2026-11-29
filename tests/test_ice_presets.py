@@ -20,7 +20,9 @@ def table_integral(q, P):
     """int P 2 pi q dq, held at P(q0) below the first knot (the engine's rule)"""
     q = np.concatenate([[0.0], q])
     P = np.concatenate([[P[0]], P])
-    return float(np.sum(0.5 * (P[1:] * q[1:] + P[:-1] * q[:-1]) * np.diff(q)) * 2 * np.pi)
+    return float(
+        np.sum(0.5 * (P[1:] * q[1:] + P[:-1] * q[:-1]) * np.diff(q)) * 2 * np.pi
+    )
 
 
 def test_the_default_ice_has_no_table():

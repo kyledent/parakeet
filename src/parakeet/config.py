@@ -985,7 +985,9 @@ class IceParameters(BaseModel):
         # that is the same thing said twice, not a second spectrum
         given = self.spectrum_table
         if given is not None and (given.q != q or given.P != P):
-            raise ValueError("ice parameters: give a preset or a spectrum_table, not both")
+            raise ValueError(
+                "ice parameters: give a preset or a spectrum_table, not both"
+            )
         self.spectrum_table = SpectrumTable(q=q, P=P)
         if self.variance_constant is None:
             self.variance_constant = float(table["V0"])
@@ -1058,14 +1060,17 @@ class SqRatio(BaseModel):
         None, description="The slab thickness each axis's entry came from (A)"
     )
 
-    phase: Optional[Literal["glass", "liquid"]] = Field(None, description="The MD phase")
+    phase: Optional[Literal["glass", "liquid"]] = Field(
+        None, description="The MD phase"
+    )
 
     uncertainty: Optional[Dict[str, Any]] = Field(
         None, description="e.g. the x-vs-y spread and the dz-pair spread"
     )
 
     source: Optional[Dict[str, Any]] = Field(
-        None, description="Where the table came from (directory, script, sha256, replica)"
+        None,
+        description="Where the table came from (directory, script, sha256, replica)",
     )
 
     @model_validator(mode="after")
@@ -1078,12 +1083,22 @@ class SqRatio(BaseModel):
             sha = hashlib.sha256(raw).hexdigest()
             if self.file_sha256 is not None and self.file_sha256 != sha:
                 raise ValueError(
-                    "sq_ratio: %s has sha256 %s, not the %s given" % (self.file, sha, self.file_sha256)
+                    "sq_ratio: %s has sha256 %s, not the %s given"
+                    % (self.file, sha, self.file_sha256)
                 )
             self.file_sha256 = sha
             table = json.loads(raw)
-            for key in ("entries", "q_units", "orientation", "normal_axis", "axes", "dz_eff_A",
-                        "phase", "uncertainty", "source"):
+            for key in (
+                "entries",
+                "q_units",
+                "orientation",
+                "normal_axis",
+                "axes",
+                "dz_eff_A",
+                "phase",
+                "uncertainty",
+                "source",
+            ):
                 if key not in table:
                     continue
                 value = table[key]
@@ -1093,13 +1108,20 @@ class SqRatio(BaseModel):
                 if mine is None:
                     setattr(self, key, value)
                 elif mine != value:
-                    raise ValueError("sq_ratio: %s differs between the setting and %s" % (key, self.file))
+                    raise ValueError(
+                        "sq_ratio: %s differs between the setting and %s"
+                        % (key, self.file)
+                    )
         for key in ("entries", "q_units", "orientation", "axes", "dz_eff_A"):
             if getattr(self, key) is None:
                 raise ValueError("sq_ratio: %s is required" % key)
-        missing = [a for a in ("x", "y", "z") if a not in self.axes or a not in self.dz_eff_A]
+        missing = [
+            a for a in ("x", "y", "z") if a not in self.axes or a not in self.dz_eff_A
+        ]
         if missing:
-            raise ValueError("sq_ratio: axes and dz_eff_A need x, y and z (missing %s)" % missing)
+            raise ValueError(
+                "sq_ratio: axes and dz_eff_A need x, y and z (missing %s)" % missing
+            )
         if self.orientation == "region_normal" and self.normal_axis != "z":
             raise ValueError(
                 "sq_ratio: orientation region_normal needs normal_axis z (the membrane "
@@ -1168,7 +1190,9 @@ class Material(IceParameters):
                     % (element, ", ".join(parakeet.elastic.ATOMIC_NUMBER))
                 )
             if not (n >= 0 and n < float("inf")):
-                raise ValueError("number_density_A3[%s] must be finite and >= 0" % element)
+                raise ValueError(
+                    "number_density_A3[%s] must be finite and >= 0" % element
+                )
         return self
 
 
