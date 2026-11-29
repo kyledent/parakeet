@@ -44,6 +44,34 @@ __all__ = ["optics"]
 logger = logging.getLogger(__name__)
 
 
+# The aberrations the fast CTF (_fast_ctf.compute_ctf) does not evaluate: it has
+# defocus (c_10) and spherical aberration (c_30) only. When any of these is set,
+# the CTF comes from MULTEM's compute_ctf, which applies the full set
+FULL_CTF_ABERRATIONS = (
+    "c_12",
+    "c_21",
+    "c_23",
+    "c_32",
+    "c_34",
+    "c_41",
+    "c_43",
+    "c_45",
+    "c_50",
+    "c_52",
+    "c_54",
+    "c_56",
+)
+
+
+def needs_full_ctf(lens):
+    """
+    The lens aberrations, among those the fast CTF does not evaluate, that are
+    non-zero (an empty list if the fast CTF is exact for this lens)
+
+    """
+    return [k for k in FULL_CTF_ABERRATIONS if getattr(lens, k, 0)]
+
+
 def zero_loss_record(mean_free_paths, path_maps, slit_width, zlp_fwhm, fraction):
     """
     What the zero-loss filter did to a frame of a sample with regions: its
@@ -594,21 +622,62 @@ class OpticsImageSimulator(object):
                 self.microscope.phase_plate.radius,
             )
 
-        def _compute_ctf_and_apply(
-            psi_fft, energy_kev, c_10, c_30_mm, sigma_df_val, sigma_src_val
-        ):
-            """Compute CTF via fast pure-Python path and apply to FFT'd exit wave."""
-            ctf = fast_ctf(
-                ctf_shape,
-                pixel_size,
-                energy_kev,
-                c_10,
-                c_30_mm,
-                sigma_df_val,
-                sigma_src_val,
-                q2=q2_grid,
-                q=q_grid,
+        full_ctf = needs_full_ctf(self.microscope.lens)
+        if full_ctf:
+            logger.info(
+                "CTF from MULTEM (the fast CTF has defocus and Cs only; set: %s)"
+                % ", ".join(full_ctf)
             )
+
+        def _compute_ctf_and_apply(
+            psi_fft,
+            energy_kev,
+            c_10,
+            c_30_mm,
+            sigma_df_val,
+            sigma_src_val,
+            energy_spread=None,
+        ):
+            """Compute the CTF and apply it to the FFT'd exit wave: the fast
+            pure-Python CTF when it is exact for this lens, MULTEM's otherwise"""
+            if full_ctf:
+                # this frame's microscope (Cs and Cc may be zeroed by the
+                # cc_corrected model), at this call's energy, defocus and Cs
+                m = copy.deepcopy(microscope)
+                m.beam.energy = energy_kev
+                if energy_spread is not None:
+                    m.beam.energy_spread = energy_spread
+                m.lens.c_10 = c_10
+                m.lens.c_30 = c_30_mm
+                engine = SimulationEngine(
+                    self.device,
+                    self.gpu_id,
+                    m,
+                    self.simulation["slice_thickness"],
+                    margin,
+                    "HRTEM",
+                )
+                engine.input.spec_lx = x_fov + offset * 2
+                engine.input.spec_ly = y_fov + offset * 2
+                engine.input.spec_lz = x_fov
+                ctf = engine.ctf()
+                if ctf.shape != ctf_shape:
+                    raise RuntimeError(
+                        "MULTEM CTF %s does not match the exit wave grid %s"
+                        % (ctf.shape, ctf_shape)
+                    )
+            else:
+                ctf = fast_ctf(
+                    ctf_shape,
+                    pixel_size,
+                    energy_kev,
+                    c_10,
+                    c_30_mm,
+                    sigma_df_val,
+                    sigma_src_val,
+                    q2=q2_grid,
+                    q=q_grid,
+                )
             if aperture_mask is not None:
                 ctf = ctf * aperture_mask
             if phase_plate_shift is not None:
@@ -853,6 +922,7 @@ class OpticsImageSimulator(object):
                     c_30_for_bins,
                     sigma_df_bin,
                     sigma_src_bin,
+                    energy_spread=energy_spread,
                 )
 
                 # Accumulate
