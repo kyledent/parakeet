@@ -206,7 +206,9 @@ class ExitWaveImageSimulator(object):
         # Translate for the detector
         simulate.input.spec_atoms = atoms.translate(
             (offset - origin[0], offset - origin[1], 0)
-        ).to_multem()
+        ).to_multem(
+            charges=parakeet.sample.engine_charges(atoms, self.simulation)
+        )
         logger.info("   Got spec atoms")
 
         if len(atoms.data) > 0:

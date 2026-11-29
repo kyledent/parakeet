@@ -1363,6 +1363,21 @@ class Simulation(BaseModel):
         False, description="Use the radiation damage model (True/False)"
     )
 
+    formal_charges: Literal["neutral", "ions"] = Field(
+        "neutral",
+        description=(
+            "What the engine is told about the formal charges a structure "
+            "carries (e.g. pdbx_formal_charge on protonated residues). "
+            "'neutral' (default): every atom is passed as the neutral atom. "
+            "'ions': charges are passed, and MULTEM renders an ion as Peng et "
+            "al.'s parameterisation plus its net charge as a Coulomb term "
+            "screened over 2 A, which describes an isolated ion rather than a "
+            "charged group in solvent; a charge MULTEM has no parameters for "
+            "(e.g. N+1, H+1) is rendered as the neutral atom, so a structure's "
+            "cations and anions are not treated alike"
+        ),
+    )
+
     inelastic_model: Optional[InelasticModel] = Field(
         None, description="The inelastic model parameters"
     )

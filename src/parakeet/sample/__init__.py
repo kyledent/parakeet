@@ -59,6 +59,32 @@ def get_atom_sigma(atom):
     return sqrt(get_atom_sigma_sq(atom))
 
 
+def engine_charges(atoms, simulation):
+    """
+    Whether to pass the atoms' formal charges to the engine, from
+    simulation.formal_charges; logs how many charged atoms are made neutral
+
+    Args:
+        atoms (AtomData): The atoms about to be passed
+        simulation (dict): The simulation config
+
+    Returns:
+        bool: The charges argument for AtomData.to_multem
+
+    """
+    mode = (simulation or {}).get("formal_charges", "neutral")
+    if mode == "ions":
+        return True
+    if len(atoms.data) > 0:
+        n = int(np.count_nonzero(atoms.data["charge"].to_numpy()))
+        if n:
+            logger.info(
+                "Passing %d atoms with a formal charge as neutral atoms "
+                "(simulation.formal_charges = 'neutral')" % n
+            )
+    return False
+
+
 def translate(atom_data, translation):
     """
     Helper function to translate atom data
@@ -608,9 +634,13 @@ class AtomData(object):
             self.data = self.data.assign(x=coords[:, 0], y=coords[:, 1], z=coords[:, 2])
         return self
 
-    def to_multem(self):
+    def to_multem(self, charges=True):
         """
         Convert to a multem atom list
+
+        Args:
+            charges (bool): Pass the atoms' formal charges (True), or pass every
+                atom as the neutral atom (False)
 
         Returns:
             object: A multem atom list
@@ -628,7 +658,9 @@ class AtomData(object):
             self.data["sigma"].to_numpy(dtype="float32"),
             self.data["occupancy"].to_numpy(dtype="float32"),
             np.zeros(self.data.shape[0], dtype="int32"),
-            self.data["charge"].to_numpy(dtype="int32"),
+            self.data["charge"].to_numpy(dtype="int32")
+            if charges
+            else np.zeros(self.data.shape[0], dtype="int32"),
         )
 
     def rows(self):

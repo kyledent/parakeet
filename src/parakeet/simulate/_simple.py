@@ -104,7 +104,9 @@ class SimpleImageSimulator(object):
         # Set the atoms in the input after translating them for the offset
         simulate.input.spec_atoms = self.atoms.translate(
             (offset, offset, 0)
-        ).to_multem()
+        ).to_multem(
+            charges=parakeet.sample.engine_charges(self.atoms, self.simulation)
+        )
 
         # Do the simulation
         image = simulate.image()

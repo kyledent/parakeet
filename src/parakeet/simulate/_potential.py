@@ -146,7 +146,9 @@ class ProjectedPotentialSimulator(object):
 
         simulate.input.spec_atoms = atoms.translate(
             (offset - origin[0], offset - origin[1], 0)
-        ).to_multem()
+        ).to_multem(
+            charges=parakeet.sample.engine_charges(atoms, self.simulation)
+        )
         logger.info("   Got spec atoms")
 
         # Get the potential and thickness
