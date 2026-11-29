@@ -816,6 +816,21 @@ def _rays_met(regions, p0, beam):
     return [r for r in regions if r.id in keep]
 
 
+def _unit_interval(s):
+    """
+    A weighted mean of sin^2 lies in [0, 1]; its two sums are accumulated
+    separately, so at an edge (a normal perpendicular to the beam, s = 1) the
+    ratio can round to 1 + 2e-16, which sq_ratio refuses. Only rounding is
+    removed: a value further out is returned unchanged for sq_ratio to refuse
+
+    """
+    if -1e-12 <= s < 0.0:
+        return 0.0
+    if 1.0 < s <= 1.0 + 1e-12:
+        return 1.0
+    return float(s)
+
+
 def orientation_weight(regions, materials, p0, beam, ray_area, n_gl=4, chunk=2048):
     """
     s = <sin^2 theta_n> for each of the given materials: the mean, over the
@@ -913,11 +928,14 @@ def orientation_weight(regions, materials, p0, beam, ray_area, n_gl=4, chunk=204
             rays[m] += int(hit_any[m].sum())
     return {
         m: {
-            "s": num[m] / den[m] if den[m] > 0 else None,
+            "s": _unit_interval(num[m] / den[m]) if den[m] > 0 else None,
             "volume_A3": den[m],
             "rays": rays[m],
             "regions": {
-                k: {"volume_A3": v[1], "s": v[0] / v[1] if v[1] > 0 else None}
+                k: {
+                    "volume_A3": v[1],
+                    "s": _unit_interval(v[0] / v[1]) if v[1] > 0 else None,
+                }
                 for k, v in per_region[m].items()
             },
         }

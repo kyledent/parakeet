@@ -360,3 +360,13 @@ def test_the_medium_cannot_take_region_normal(monkeypatch):
     )
     with pytest.raises(ValueError, match="medium"):
         sim.elastic_out(0, MARGIN)
+
+
+def test_orientation_weight_rounding_is_kept_in_the_unit_interval():
+    from parakeet.sample._regions import _unit_interval
+
+    assert _unit_interval(1.0 + 2.2e-16) == 1.0
+    assert _unit_interval(-2.2e-16) == 0.0
+    assert _unit_interval(0.25) == 0.25
+    # a value outside by more than rounding is left for sq_ratio to refuse
+    assert _unit_interval(1.01) == 1.01
