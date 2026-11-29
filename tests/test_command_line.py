@@ -1,8 +1,10 @@
 import glob
+import numpy as np
 import pytest
 import os
 import yaml
 import parakeet.config
+import parakeet.io
 import parakeet.command_line.sample
 import parakeet.command_line.simulate
 import parakeet.command_line.analyse
@@ -138,6 +140,21 @@ def test_simulate_exit_wave(config_path):
         ["-c", config, "-s", sample, "-e", exit_wave]
     )
     assert os.path.exists(exit_wave)
+
+
+def test_simulate_exit_wave_to_mrc(config_path):
+    # the HDF5-only precision record must not break an MRC exit wave
+    config = os.path.abspath(os.path.join(config_path, "config.yaml"))
+    sample = os.path.abspath(os.path.join(config_path, "sample.h5"))
+    exit_wave_h5 = os.path.abspath(os.path.join(config_path, "exit_wave.h5"))
+    exit_wave_mrc = os.path.abspath(os.path.join(config_path, "exit_wave.mrc"))
+    parakeet.command_line.simulate.exit_wave(
+        ["-c", config, "-s", sample, "-e", exit_wave_mrc]
+    )
+    assert os.path.exists(exit_wave_mrc)
+    got = parakeet.io.open(exit_wave_mrc).data[:]
+    assert got.shape == parakeet.io.open(exit_wave_h5).data[:].shape
+    assert np.isfinite(got).all()
 
 
 def test_simulate_exit_wave_with_motion(config_path):

@@ -9,6 +9,7 @@
 # which is included in the root directory of this package.
 #
 
+import h5py
 import logging
 import numpy as np
 import time
@@ -548,8 +549,10 @@ def _exit_wave_Config(
     # schema, so it goes on the file)
     precision = config.simulation.precision
     logger.info("Multislice precision: %s" % precision)
+    # Only the NeXus/HDF5 writer has a file to put it on; an MRC writer's
+    # handle is an mrcfile memmap, which has no entries or attributes
     handle = getattr(writer, "handle", None)
-    if handle is not None and "entry" in handle:
+    if isinstance(handle, h5py.Group) and "entry" in handle:
         handle["entry"].attrs["simulation_precision"] = precision
 
     # Set the particle positions
