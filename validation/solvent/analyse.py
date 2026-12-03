@@ -96,6 +96,29 @@ def analyse_one(res, rec, angpix, w, k):
     return out, {"r": bins[:-1] + 1.5, **prof}
 
 
+def calibration(rec):
+    """Amendment 4: V_G/V_p against tau, and the tau where it is 1 (mean over orientations, interpolated)."""
+    Vp = v_p(rec)
+    out = {"particle": rec["particle"], "calibration": True, "V_p_A3": Vp, "by_tau": []}
+    for angpix in sorted({r["angpix"] for r in rec["runs"]}):
+        taus = sorted({r["tau_V"] for r in rec["runs"] if r["angpix"] == angpix})
+        vals = []
+        for t in taus:
+            rs = [r for r in rec["runs"] if r["angpix"] == angpix and r["tau_V"] == t]
+            v = [(r["delta_V"] - r["delta_G"]) / (r["w_I"] * Vp) for r in rs]
+            vals.append(float(np.mean(v)))
+            out["by_tau"].append({"angpix": angpix, "tau_V": t, "VG_over_Vp": float(np.mean(v)),
+                                  "floor": float(max(v) - min(v)),
+                                  "far_max": float(max(abs(r["far_mean_G_minus_I"]) for r in rs))})
+        vals = np.array(vals)
+        # V_G/V_p falls as tau rises (a higher threshold, a smaller envelope)
+        j = int(np.searchsorted(-vals, -1.0))
+        if 0 < j < len(vals):
+            t = (1.0 - vals[j - 1]) / (vals[j] - vals[j - 1])
+            out["tau_star_%g" % angpix] = float(taus[j - 1] + t * (taus[j] - taus[j - 1]))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", nargs="+", required=True)
@@ -107,6 +130,9 @@ def main():
     for res in map(Path, a.results):
         for jf in sorted(res.glob("*.json")):
             rec = json.loads(jf.read_text())
+            if any("tau_V" in r for r in rec["runs"]):
+                rows.append(calibration(rec))
+                continue
             angs = sorted({r["angpix"] for r in rec["runs"]})
             ws = sorted({r["w"] for r in rec["runs"] if r.get("w") is not None})
             ks = sorted({r["k"] for r in rec["runs"] if r.get("k") is not None})
@@ -137,6 +163,8 @@ def main():
              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     f = lambda s, q, fmt: (fmt % s[q]["mean"] + " ± " + fmt % s[q]["floor"]) if q in s else "—"
     for s in rows:
+        if s.get("calibration"):
+            continue
         lines.append("| %s | %g | %s | %s | %s | %s | %s | %s | %s | %s (%s) | %s | %s |" % (
             s["particle"], s["angpix"], s["K1"], s["K2prime"], s["K3"], s["K4"], f(s, "R_int", "%.3f"),
             f(s, "VG_over_Vp", "%.3f"), f(s, "X_in", "%+.3f"), f(s, "halo_VA", "%.1f"),
@@ -144,6 +172,13 @@ def main():
     lines.append("")
     lines.append("± is the floor: the spread (max − min) over water packings × orientations. Columns as defined in PREREG.md "
                  "Amendments 1–2 (paired estimators); R prereg is the original Δ_G/Δ_E at d_cut 2.8, kept for the record.")
+    for s in rows:
+        if s.get("calibration"):
+            lines += ["", "Calibration (%s): V_G/V_p against solvent_envelope_tau_V" % s["particle"], "",
+                      "| Å/px | tau (V) | V_G/V_p | floor | max far-field mean |", "|---|---|---|---|---|"]
+            lines += ["| %g | %.2f | %.4f | %.4f | %.4f |" % (b["angpix"], b["tau_V"], b["VG_over_Vp"], b["floor"],
+                      b["far_max"]) for b in s["by_tau"]]
+            lines += ["", "tau where V_G/V_p = 1: %s" % {k: v for k, v in s.items() if k.startswith("tau_star")}]
     (outdir / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     if profiles:

@@ -153,3 +153,58 @@ lies between the two samplings already in the test.
 - **Run:** a separate run, after run 2, with `--angpix 1.5`.
 - **Reading:** as for the other samplings. In addition, it is reported whether R_int at 1.5 Å/px lies between the
   1.06 and 2.0 values for each particle (monotonic in sampling) or not.
+
+### Amendment 4a: the frozen calibration (written before the acceptance run)
+
+2LYZ at 1.06 Å/px, two orientations, σ_env = 2.0 Å, ramp τ_mid·(0.5, 1.5). V_G/V_p falls monotonically with τ_mid:
+
+| τ_mid (V) | 1.0 | 1.5 | 2.0 | 2.5 | 3.0 | 3.5 | 4.0 | 4.5 | 5.0 |
+|---|---|---|---|---|---|---|---|---|---|
+| V_G/V_p | 1.328 | 1.200 | 1.098 | 1.009 | 0.925 | 0.845 | 0.764 | 0.683 | 0.603 |
+
+V_G/V_p = 1 at τ_mid = 2.552 V by interpolation. **Frozen: σ_env = 2.0 Å, τ_mid = 2.55 V** (ramp 1.275–3.825 V).
+These are Parakeet's defaults (`SOLVENT_ENVELOPE_SIGMA_A`, `SOLVENT_ENVELOPE_TAU_V`) for the acceptance run.
+
+## Amendment 5 (written before the volume envelope is built or run): the volume envelope
+
+**Why.** The potential envelope (Amendment 4, python-multem `9a822bd`, kept as an unmerged reference) failed:
+it displaced 1.05 × V_p for protein and 1.14 × V_p for the 80S. A threshold on potential density cannot match
+both protein (v̄ 0.73) and RNA (v̄ 0.55), and no single per-element volume table can either (it would need a
+negative volume for P). So each atom carries its own displaced volume.
+
+**Per-atom volume** (set by Parakeet when atoms are read from a model; the same rule as the analysis reference V_p):
+
+    v_i = v̄_c · (m_i + h_c · m_H) · 1.66054 Å³
+
+- c is the residue class from gemmi's residue table:
+
+  | class | v̄_c (cm³/g) | h_c (implicit H per heavy atom) |
+  |---|---|---|
+  | protein (amino acids) | 0.73 | 1.0 |
+  | nucleic (nucleotides) | 0.55 | 0.5 |
+  | other | 0.73 | 0.0 |
+
+- If a residue has explicit H atoms, its heavy atoms take h = 0 and each H atom takes v̄_c·m_H.
+- Sources: 0.73 cm³/g is the conventional protein partial specific volume; 0.55 cm³/g is the conventional
+  nucleic-acid value (RNA: 0.53–0.57 in the literature). **These are conventions, and the reference V_p uses the
+  same rule. So R_int ≈ 1 tests the engine's bookkeeping (deposition, slicing, smoothing, pairing), not the
+  physical truth of v̄.**
+- Atoms with no volume (samples built before this column existed, or atoms added without one) get the element
+  default with the protein constants (h = 1 for C, N, O and S).
+
+**Deposition, per slice [z_0, z_e).**
+- Each atom contributes w_i = v_i · ½[erf((z_e − z_i)/(√2 σ)) − erf((z_0 − z_i)/(√2 σ))], for |z_i − slice| ≤ 4σ.
+- The contribution is laid bilinearly on the masker's pixel grid (pixel (i, j) at (i·px, j·px), periodic), then
+  smoothed laterally by a Gaussian σ (FFT).
+- The result is divided by px²·(z_e − z_0), giving an occupancy f.
+- The medium is added as **p + r·(1 − f), f unclipped**, so the displaced volume is Σ w_i exactly.
+- **σ = 2.0 Å. There is no fitted parameter, so no calibration step.**
+- The fraction of pixels with f > 1, and the maximum of f, are reported as diagnostics, not as criteria.
+
+**Acceptance: identical to Amendment 4.**
+- The same three particles and samplings, the same arms, estimators, realisations, gates K1–K4 and K2'.
+- The same tolerance table: |R_int − 1| ≤ 0.05; X_in and halo within the per-cell tolerances of Amendment 4.
+- K5: legacy mode on this build reproduces run 2's 6SKK R_int at 1.06 Å/px within 0.011.
+- K6: the GRF-only arm's mean difference between the volume mode and legacy mode is below 0.05 V·Å.
+- **Informational, not acceptance:** 2LYZ and the RNA-only tRNA^Phe 1EHZ at 1.06 Å/px, R_int reported.
+- **Tolerances are not moved after the run.**

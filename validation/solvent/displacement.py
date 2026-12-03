@@ -78,7 +78,10 @@ def atom_frame(z, xyz):
     })
 
 
-def config(box, angpix, grf, seed=None, explicit_water=False):
+SOLVENT = {}            # simulation.solvent_displacement / solvent_envelope_tau_V for the GRF arms (--solvent, --tau)
+
+
+def config(box, angpix, grf, seed=None, explicit_water=False, tau=None):
     nx = int(round(box / angpix))
     return {
         "microscope": {
@@ -100,6 +103,8 @@ def config(box, angpix, grf, seed=None, explicit_water=False):
             "margin": 0,
             "allow_uncalibrated_sampling": True,
             **({"seed": int(seed)} if seed is not None else {}),
+            **(SOLVENT if grf else {}),
+            **({"solvent_envelope_tau_V": float(tau)} if (grf and tau is not None) else {}),
         },
         "multiprocessing": {"device": "gpu", "nproc": 1, "gpu_id": [0]},
     }
@@ -133,11 +138,11 @@ def solvated(O, H, owner, pxyz, dcut):
     return z, np.concatenate([O[keep_o], H[keep_h]]), int(near.sum())
 
 
-def project(box, angpix, grf, seed, atoms, d):
+def project(box, angpix, grf, seed, atoms, d, tau=None):
     """`parakeet simulate potential` of the given atoms; returns P (sum of slices, V*A per pixel)."""
     d.mkdir(parents=True, exist_ok=True)
     cfg = d / "c.yaml"
-    cfg.write_text(yaml.safe_dump(config(box, angpix, grf, seed), sort_keys=False))
+    cfg.write_text(yaml.safe_dump(config(box, angpix, grf, seed, tau=tau), sort_keys=False))
     # an empty-box sample, then the atoms
     parakeet.sample.new(str(cfg), str(d / "s.h5"))
     if atoms is not None:
@@ -180,6 +185,40 @@ def measure(P, angpix, r_xy, edge_px=8):
             "profile": prof}
 
 
+def calibrate(a, rec, z, xyz0, box, centre, out):
+    """Amendment 4: V_G/V_p of one particle against solvent_envelope_tau_V (arms V, I, G; paired G - I)."""
+    rng = np.random.default_rng(20261203)
+    rots = [np.zeros(3)] + [Rotation.random(random_state=rng.integers(1 << 31)).as_rotvec()
+                            for _ in range(a.orientations - 1)]
+    for angpix in a.angpix:
+        for k, rv in enumerate(rots):
+            pxyz = Rotation.from_rotvec(rv).apply(xyz0) + centre
+            r_xy = float(np.hypot(*(pxyz[:, :2] - centre[:2]).T).max())
+            seed = 3000 + k
+            PV, ns = project(box, angpix, False, None, (z, pxyz), out / ("V_k%d_%g" % (k, angpix)))
+            PI, _ = project(box, angpix, True, seed, None, out / ("I_k%d_%g" % (k, angpix)),
+                            tau=a.calibrate_taus[0])
+            n = PV.shape[0]
+            c = (np.arange(n) + 0.5) * angpix - n * angpix / 2
+            r = np.hypot(c[None, :], c[:, None])
+            disc = r < r_xy + 15.0
+            i = np.arange(n)
+            edge = (i >= 8) & (i < n - 8)
+            far = (r > r_xy + 30.0) & edge[None, :] & edge[:, None]
+            dV = float(PV[disc].sum() * angpix ** 2)
+            wI = float(PI[far].mean()) / box
+            for tau in a.calibrate_taus:
+                PG, _ = project(box, angpix, True, seed, (z, pxyz), out / ("G_k%d_%g_tau%g" % (k, angpix, tau)),
+                                tau=tau)
+                D = PG - PI
+                dG = float(D[disc].sum() * angpix ** 2)
+                m = {"arm": "G", "k": k, "angpix": angpix, "tau_V": tau, "delta_V": dV, "delta_G": dG,
+                     "w_I": wI, "far_mean_G_minus_I": float(D[far].mean()), "r_xy_A": r_xy}
+                rec["runs"].append(m)
+                print("   %g A/px k%d tau %.2f V: delta_G %.4g, delta_V %.4g, w_I %.4f, far %.4f"
+                      % (angpix, k, tau, dG, dV, wI, m["far_mean_G_minus_I"]), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--particle", required=True)
@@ -191,7 +230,13 @@ def main():
     ap.add_argument("--dcut-sens", type=float, nargs="*", default=[2.0, 2.2, 2.4, 2.6, 3.0])
     ap.add_argument("--orientations", type=int, default=2)
     ap.add_argument("--waters", type=int, default=2, help="independent water packings (Amendment 2)")
+    ap.add_argument("--solvent", choices=["envelope", "legacy"], default=None,
+                    help="simulation.solvent_displacement for the GRF arms (default: the engine's own default)")
+    ap.add_argument("--calibrate-taus", type=float, nargs="*", default=None,
+                    help="calibration only (Amendment 4): arms V, I, G with solvent_envelope_tau_V swept over these")
     a = ap.parse_args()
+    if a.solvent:
+        SOLVENT["solvent_displacement"] = a.solvent
 
     out = Path(a.outdir) / a.name
     z, xyz0, mass_by, nh_by = read_particle(a.particle)
@@ -210,6 +255,12 @@ def main():
           % (a.name, n_heavy, mass / 1e3, m_with_h / 1e3, r3, box), flush=True)
 
     t0 = time.time()
+    if a.calibrate_taus:
+        rec["solvent"] = dict(SOLVENT)
+        calibrate(a, rec, z, xyz0, box, centre, out)
+        Path(a.json).write_text(json.dumps(rec, indent=1))
+        print("TOTAL %.0f s" % (time.time() - t0))
+        return
     rng = np.random.default_rng(20261203)
     rots = [np.zeros(3)] + [Rotation.random(random_state=rng.integers(1 << 31)).as_rotvec()
                             for _ in range(a.orientations - 1)]
