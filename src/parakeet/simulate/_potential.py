@@ -22,7 +22,7 @@ from parakeet.config import Device
 from parakeet.microscope import Microscope
 from parakeet.scan import Scan
 from parakeet.simulate.simulation import Simulation
-from parakeet.simulate.engine import SimulationEngine
+from parakeet.simulate.engine import SimulationEngine, set_solvent_volume
 from functools import singledispatch
 from math import pi, floor
 from scipy.spatial.transform import Rotation as R
@@ -176,6 +176,8 @@ class ProjectedPotentialSimulator(object):
                 self.scan,
                 self.simulation,
             )
+            # Molecules displace the medium by their own volume (the atoms as given to the engine)
+            set_solvent_volume(masker, atoms, self.simulation)
 
             # Run the simulation
             image = simulate.potential(potential, volume_z0, masker)

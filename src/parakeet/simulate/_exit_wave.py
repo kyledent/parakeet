@@ -25,7 +25,7 @@ import parakeet.seeding
 import parakeet.simulate
 from parakeet.config import Device
 from parakeet.simulate.simulation import Simulation
-from parakeet.simulate.engine import SimulationEngine
+from parakeet.simulate.engine import SimulationEngine, set_solvent_volume
 from parakeet.engine_check import engine_features
 from parakeet.microscope import Microscope
 from functools import singledispatch
@@ -240,6 +240,8 @@ class ExitWaveImageSimulator(object):
                 self.scan,
                 self.simulation,
             )
+            # Molecules displace the medium by their own volume (the atoms as given to the engine)
+            set_solvent_volume(masker, atoms, self.simulation)
 
             # Run the simulation
             image = simulate.image(masker)

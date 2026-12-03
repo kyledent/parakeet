@@ -67,6 +67,10 @@ FEATURES = {
     # per masker (set_partial_volume(n); 0 is the midpoint test)
     "partial_volume": lambda multem: hasattr(multem.Masker, "set_partial_volume")
     and hasattr(getattr(multem, "MultiRegionMasker", None), "set_partial_volume"),
+    # The medium displaced by each atom's own volume, not by the p > 0 ? r/3 : r rule
+    # (set_solvent_volume(sigma_A, x, y, z, volume))
+    "solvent_volume": lambda multem: hasattr(multem.Masker, "set_solvent_volume")
+    and hasattr(getattr(multem, "MultiRegionMasker", None), "set_solvent_volume"),
     # Partial-volume fractions computed exactly (one ray interval per pixel and slice)
     # for spheres, cuboids and convex sets, not by sub-slice sampling; the binding's
     # docstring says so (the API is the same as partial_volume's)

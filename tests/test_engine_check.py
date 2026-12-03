@@ -32,9 +32,13 @@ def fake_engine(
     convex=True,
     keyed=True,
     composition=True,
+    volume=True,
 ):
     class Masker:
         pass
+
+    if volume:
+        Masker.set_solvent_volume = lambda self, *a: None
 
     if seed:
         Masker.set_seed = lambda self, value: None
@@ -72,6 +76,8 @@ def fake_engine(
             MultiRegionMasker.supports_region_composition = True
         if partial:
             MultiRegionMasker.set_partial_volume = lambda self, n: None
+        if volume:
+            MultiRegionMasker.set_solvent_volume = lambda self, *a: None
         module.MultiRegionMasker = MultiRegionMasker
     if toggle:
         module.band_limited_potential = lambda: True

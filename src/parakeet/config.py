@@ -1357,6 +1357,25 @@ class Simulation(BaseModel):
         ),
     )
 
+    solvent_displacement: Literal["volume", "legacy"] = Field(
+        "volume",
+        description=(
+            "How molecules displace the GRF medium. volume (the default): each "
+            "atom displaces its own volume (from its residue's partial specific "
+            "volume), so the medium is fully displaced inside molecules and kept "
+            "outside them. legacy: the engine's original rule (a third of the "
+            "medium kept wherever the atomic potential is positive), kept for "
+            "regression comparison only; it makes molecules' contrast depend on "
+            "the pixel size"
+        ),
+    )
+
+    solvent_volume_sigma_A: Optional[float] = Field(
+        None,
+        gt=0,
+        description="The width (A) over which an atom's displaced volume is spread; None for the default",
+    )
+
     partial_volume_samples: int = Field(
         0,
         ge=0,

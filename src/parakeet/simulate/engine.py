@@ -30,6 +30,9 @@ except Exception:  # ImportError, or the extension failing to load (no libcuda)
 # Get the logger
 logger = logging.getLogger(__name__)
 
+# The width of the Gaussian over which an atom's displaced volume is spread (set_solvent_volume)
+SOLVENT_VOLUME_SIGMA_A = 2.0
+
 
 def defocus_spread(Cc, dEE, dII, dVV):
     """
@@ -381,6 +384,56 @@ def set_partial_volume(masker, simulation):
     require_engine_features("partial_volume", multem=multem)
     masker.set_partial_volume(n)
     logger.info("Partial-volume slice masks: %d sub-slice samples" % n)
+
+
+def set_solvent_volume(masker, atoms, simulation):
+    """
+    How molecules displace the GRF medium (simulation.solvent_displacement).
+
+    "volume" (the default): each atom displaces its own volume (the atoms'
+    "volume" column, from its residue's partial specific volume; atoms with
+    none take the protein default), so the medium is fully displaced inside
+    molecules and kept outside them, whatever the pixel size. "legacy": the
+    engine's original rule, p + (p > 0 ? r/3 : r), which keeps a third of
+    the medium inside molecules and removes two thirds in a shell around
+    them that grows with the pixel size; kept for regression comparison
+    only.
+
+    Args:
+        masker: The masker the simulation will use
+        atoms: The AtomData exactly as given to the engine (same frame)
+        simulation: The simulation config (dict)
+
+    """
+    mode = simulation.get("solvent_displacement") or "volume"
+    if mode == "legacy":
+        return
+    if mode != "volume":
+        raise ValueError("solvent_displacement must be 'volume' or 'legacy', not %r" % mode)
+    require_engine_features("solvent_volume", multem=multem)
+    sigma = float(simulation.get("solvent_volume_sigma_A") or SOLVENT_VOLUME_SIGMA_A)
+    if atoms is None or len(atoms.data) == 0:
+        # still the volume rule: no points, the medium unchanged everywhere
+        empty = np.zeros(0)
+        masker.set_solvent_volume(sigma, empty, empty, empty, empty)
+        return
+    d = atoms.data
+    v = d["volume"].to_numpy(dtype="float64") if "volume" in d else np.zeros(len(d))
+    missing = ~(v > 0)
+    if missing.any():
+        v = v.copy()
+        v[missing] = parakeet.sample.default_volumes(d["atomic_number"].to_numpy()[missing])
+    masker.set_solvent_volume(
+        sigma,
+        d["x"].to_numpy(dtype="float64"),
+        d["y"].to_numpy(dtype="float64"),
+        d["z"].to_numpy(dtype="float64"),
+        v,
+    )
+    logger.info(
+        "Solvent displaced by volume: %d atoms, %.4g A^3 (%d with the default), sigma %g A"
+        % (len(v), v.sum(), int(missing.sum()), sigma)
+    )
 
 
 def seed_masker(masker, index, scan, simulation):

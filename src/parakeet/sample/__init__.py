@@ -553,6 +553,40 @@ def is_box_inside_shape(box, centre, shape):
     }[shape["type"]](box[0], box[1], centre, shape[shape["type"]])
 
 
+# The medium a molecule displaces (simulation.solvent_displacement "volume"): each atom carries
+# v = vbar_c * (m + h_c * m_H) * 1.66054 A^3, with its residue's class c. Partial specific volumes
+# (cm^3/g) are conventions: 0.73 for protein, 0.55 for nucleic acid (RNA 0.53-0.57); h_c is the implicit
+# hydrogen count per heavy atom when the model has none.
+VOLUME_CLASSES = {"protein": (0.73, 1.0), "nucleic": (0.55, 0.5), "other": (0.73, 0.0)}
+CM3_PER_G_TO_A3_PER_DA = 1.66054
+_H_MASS = 1.008
+
+
+def residue_volume_class(name):
+    """protein, nucleic or other, from gemmi's residue table"""
+    info = gemmi.find_tabulated_residue(name)
+    if info is not None and info.is_amino_acid():
+        return "protein"
+    if info is not None and info.is_nucleic_acid():
+        return "nucleic"
+    return "other"
+
+
+def atom_volume(mass, cls, implicit_h=True):
+    """The volume (A^3) one atom of this mass displaces, for its residue class"""
+    vbar, h = VOLUME_CLASSES[cls]
+    return vbar * (mass + (h * _H_MASS if implicit_h else 0.0)) * CM3_PER_G_TO_A3_PER_DA
+
+
+def default_volumes(atomic_number):
+    """Volumes for atoms with none: the protein constants, an implicit H on C, N, O and S"""
+    z = np.asarray(atomic_number)
+    mass = np.array([gemmi.Element(int(k)).weight for k in z], dtype=float) if z.size else np.zeros(0)
+    h = np.isin(z, (6, 7, 8, 16)).astype(float)
+    vbar = VOLUME_CLASSES["protein"][0]
+    return vbar * (mass + h * _H_MASS) * CM3_PER_G_TO_A3_PER_DA
+
+
 class AtomData(object):
     """
     A class to hold the atom data
@@ -569,6 +603,7 @@ class AtomData(object):
         "occupancy": "float32",
         "charge": "int8",
         "group": "int32",
+        "volume": "float32",
     }
 
     def __init__(self, data=None, **kwargs):
@@ -590,9 +625,17 @@ class AtomData(object):
 
         """
         if data is None:
+            # A column not given is zeros, as for a DataFrame below (a volume of zero
+            # takes the engine default)
+            n = len(next(iter(kwargs.values()))) if kwargs else 0
             self.data = pandas.DataFrame(
                 dict(
-                    (name, pandas.Series(kwargs[name], dtype=dtype))
+                    (
+                        name,
+                        pandas.Series(
+                            kwargs[name] if name in kwargs else np.zeros(n), dtype=dtype
+                        ),
+                    )
                     for name, dtype in AtomData.column_data.items()
                 )
             )
@@ -707,6 +750,7 @@ class AtomData(object):
             "occupancy",
             "charge",
             "group",
+            "volume",
         ]
 
         # Iterate through the atoms
@@ -716,6 +760,8 @@ class AtomData(object):
             for model_index, model in enumerate(structure):
                 for chain in model:
                     for residue in chain:
+                        cls = residue_volume_class(residue.name)
+                        implicit_h = not any(a.is_hydrogen() for a in residue)
                         for atom in residue:
                             if atom.element.atomic_number <= 0:
                                 print("BAD ELEMENT")
@@ -730,6 +776,11 @@ class AtomData(object):
                                 1,  # atom.occ,
                                 atom.charge,
                                 -1,
+                                atom_volume(
+                                    atom.element.weight,
+                                    cls,
+                                    implicit_h and not atom.is_hydrogen(),
+                                ),
                             )
 
         # Create a dictionary of column data

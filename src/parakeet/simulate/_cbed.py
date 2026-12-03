@@ -22,7 +22,7 @@ import parakeet.sample
 import parakeet.simulate
 from parakeet.config import Device
 from parakeet.simulate.simulation import Simulation
-from parakeet.simulate.engine import SimulationEngine
+from parakeet.simulate.engine import SimulationEngine, set_solvent_volume
 from parakeet.microscope import Microscope
 from parakeet.scan import Scan
 from functools import singledispatch
@@ -205,6 +205,8 @@ class CBEDImageSimulator(object):
                 self.scan,
                 self.simulation,
             )
+            # Molecules displace the medium by their own volume (the atoms as given to the engine)
+            set_solvent_volume(masker, atoms, self.simulation)
 
             # Run the simulation
             image = simulate.diffraction_image(masker)
