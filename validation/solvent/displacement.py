@@ -34,6 +34,11 @@ from scipy.spatial.transform import Rotation
 import parakeet.sample
 import parakeet.simulate
 from parakeet.sample import AtomData
+try:                                            # Parakeet with per-atom volumes (solvent_displacement "volume")
+    from parakeet.sample import atom_volume
+except ImportError:                             # older Parakeet: volumes unused
+    def atom_volume(mass, cls, implicit_h=True):
+        return 0.0
 
 SIGMA = 0.085
 MARGIN_A = 60.0          # water on each side of the particle's bounding sphere
@@ -48,7 +53,7 @@ def read_particle(path):
     st.setup_entities()
     st.remove_hydrogens()
     st.remove_waters()
-    z, xyz, mass = [], [], {"protein": 0.0, "nucleic": 0.0, "other": 0.0}
+    z, xyz, vol, mass = [], [], [], {"protein": 0.0, "nucleic": 0.0, "other": 0.0}
     nh = {"protein": 0, "nucleic": 0, "other": 0}
     for ch in st[0]:
         for res in ch:
@@ -60,22 +65,31 @@ def read_particle(path):
                 xyz.append(at.pos.tolist())
                 mass[cls] += at.element.weight
                 nh[cls] += 1
+                vol.append(atom_volume(at.element.weight, cls))
     z = np.asarray(z, dtype=np.uint8)
     xyz = np.asarray(xyz, dtype=np.float64)
+    PARTICLE_VOLUME[:] = vol                      # Parakeet's own per-atom volumes (the engine's input)
     return z, xyz - xyz.mean(axis=0), mass, nh
 
 
-def atom_frame(z, xyz):
+PARTICLE_VOLUME = []    # per-atom displaced volume of the particle, in read order (read_particle)
+
+
+def atom_frame(z, xyz, volume=None):
+    """A frame in AtomData's own column order; volume (A^3 per atom) where Parakeet has the column."""
     n = len(z)
-    return pandas.DataFrame({
-        "atomic_number": z.astype(AtomData.column_data["atomic_number"]),
-        "x": xyz[:, 0].astype(AtomData.column_data["x"]),
-        "y": xyz[:, 1].astype(AtomData.column_data["y"]),
-        "z": xyz[:, 2].astype(AtomData.column_data["z"]),
-        "sigma": np.full(n, SIGMA, dtype=AtomData.column_data["sigma"]),
-        "occupancy": np.ones(n, dtype=AtomData.column_data["occupancy"]),
-        "charge": np.zeros(n, dtype=AtomData.column_data["charge"]),
-    })
+    cols = {
+        "atomic_number": z,
+        "x": xyz[:, 0],
+        "y": xyz[:, 1],
+        "z": xyz[:, 2],
+        "sigma": np.full(n, SIGMA),
+        "occupancy": np.ones(n),
+        "charge": np.zeros(n),
+        "group": np.full(n, -1),
+        "volume": np.zeros(n) if volume is None else np.asarray(volume, float),
+    }
+    return pandas.DataFrame({k: np.asarray(cols[k]).astype(t) for k, t in AtomData.column_data.items()})
 
 
 SOLVENT = {}            # simulation.solvent_displacement / solvent_envelope_tau_V for the GRF arms (--solvent, --tau)
@@ -147,7 +161,7 @@ def project(box, angpix, grf, seed, atoms, d, tau=None):
     parakeet.sample.new(str(cfg), str(d / "s.h5"))
     if atoms is not None:
         s = parakeet.sample.load(str(d / "s.h5"), mode="r+")
-        s.add_atoms(AtomData(data=atom_frame(*atoms)))
+        s.add_atoms(AtomData(data=atom_frame(*atoms)))   # (z, xyz) or (z, xyz, volume)
         del s
     parakeet.simulate.potential(str(cfg), str(d / "s.h5"), str(d / "potential"))
     slices = sorted(d.glob("potential_*.mrc"))
@@ -230,7 +244,7 @@ def main():
     ap.add_argument("--dcut-sens", type=float, nargs="*", default=[2.0, 2.2, 2.4, 2.6, 3.0])
     ap.add_argument("--orientations", type=int, default=2)
     ap.add_argument("--waters", type=int, default=2, help="independent water packings (Amendment 2)")
-    ap.add_argument("--solvent", choices=["envelope", "legacy"], default=None,
+    ap.add_argument("--solvent", choices=["volume", "envelope", "legacy"], default=None,
                     help="simulation.solvent_displacement for the GRF arms (default: the engine's own default)")
     ap.add_argument("--calibrate-taus", type=float, nargs="*", default=None,
                     help="calibration only (Amendment 4): arms V, I, G with solvent_envelope_tau_V swept over these")
@@ -286,7 +300,7 @@ def main():
                 if angpix == a.angpix[0] and wr == 0:
                     rec["orientations"].append({"k": k, "rotvec": rv.tolist(), "r_xy_A": r_xy})
                 seed = 2000 + 10 * wr + k
-                arms = [("I", True, None, seed), ("G", True, (z, pxyz), seed)]
+                arms = [("I", True, None, seed), ("G", True, (z, pxyz, np.asarray(PARTICLE_VOLUME)), seed)]
                 if wr == 0:
                     arms.append(("V", False, (z, pxyz), None))
                 for dc in [a.dcut] + list(a.dcut_sens):      # Amendment 1: the sweep at every orientation
