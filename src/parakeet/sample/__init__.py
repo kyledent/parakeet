@@ -581,7 +581,11 @@ def atom_volume(mass, cls, implicit_h=True):
 def default_volumes(atomic_number):
     """Volumes for atoms with none: the protein constants, an implicit H on C, N, O and S"""
     z = np.asarray(atomic_number)
-    mass = np.array([gemmi.Element(int(k)).weight for k in z], dtype=float) if z.size else np.zeros(0)
+    mass = (
+        np.array([gemmi.Element(int(k)).weight for k in z], dtype=float)
+        if z.size
+        else np.zeros(0)
+    )
     h = np.isin(z, (6, 7, 8, 16)).astype(float)
     vbar = VOLUME_CLASSES["protein"][0]
     return vbar * (mass + h * _H_MASS) * CM3_PER_G_TO_A3_PER_DA

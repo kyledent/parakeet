@@ -409,7 +409,9 @@ def set_solvent_volume(masker, atoms, simulation):
     if mode == "legacy":
         return
     if mode != "volume":
-        raise ValueError("solvent_displacement must be 'volume' or 'legacy', not %r" % mode)
+        raise ValueError(
+            "solvent_displacement must be 'volume' or 'legacy', not %r" % mode
+        )
     require_engine_features("solvent_volume", multem=multem)
     sigma = float(simulation.get("solvent_volume_sigma_A") or SOLVENT_VOLUME_SIGMA_A)
     if atoms is None or len(atoms.data) == 0:
@@ -422,7 +424,9 @@ def set_solvent_volume(masker, atoms, simulation):
     missing = ~(v > 0)
     if missing.any():
         v = v.copy()
-        v[missing] = parakeet.sample.default_volumes(d["atomic_number"].to_numpy()[missing])
+        v[missing] = parakeet.sample.default_volumes(
+            d["atomic_number"].to_numpy()[missing]
+        )
     masker.set_solvent_volume(
         sigma,
         d["x"].to_numpy(dtype="float64"),

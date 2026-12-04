@@ -30,9 +30,9 @@ def test_atom_volume_formula():
     assert parakeet.sample.atom_volume(30.974, "nucleic") == pytest.approx(
         0.55 * (30.974 + 0.5 * 1.008) * 1.66054
     )
-    assert parakeet.sample.atom_volume(12.011, "protein", implicit_h=False) == pytest.approx(
-        0.73 * 12.011 * 1.66054
-    )
+    assert parakeet.sample.atom_volume(
+        12.011, "protein", implicit_h=False
+    ) == pytest.approx(0.73 * 12.011 * 1.66054)
 
 
 def test_default_volumes():
@@ -42,8 +42,16 @@ def test_default_volumes():
 
 
 def test_atomdata_kwargs_without_volume():
-    a = AtomData(atomic_number=[6, 7], x=[0, 1], y=[0, 1], z=[0, 1], sigma=[0.1, 0.1],
-                 occupancy=[1, 1], charge=[0, 0], group=[-1, -1])
+    a = AtomData(
+        atomic_number=[6, 7],
+        x=[0, 1],
+        y=[0, 1],
+        z=[0, 1],
+        sigma=[0.1, 0.1],
+        occupancy=[1, 1],
+        charge=[0, 0],
+        group=[-1, -1],
+    )
     assert list(a.data["volume"]) == [0, 0]
 
 
@@ -63,8 +71,12 @@ def test_gemmi_atoms_carry_volumes(tmp_path):
     model.add_chain(chain)
     st.add_model(model)
     data = AtomData.from_gemmi_structure(st).data
-    assert data["volume"].iloc[0] == pytest.approx(parakeet.sample.atom_volume(12.011, "protein"), rel=1e-4)
-    assert data["volume"].iloc[1] == pytest.approx(parakeet.sample.atom_volume(30.974, "nucleic"), rel=1e-4)
+    assert data["volume"].iloc[0] == pytest.approx(
+        parakeet.sample.atom_volume(12.011, "protein"), rel=1e-4
+    )
+    assert data["volume"].iloc[1] == pytest.approx(
+        parakeet.sample.atom_volume(30.974, "nucleic"), rel=1e-4
+    )
 
 
 class Capture:
@@ -72,7 +84,9 @@ class Capture:
         self.calls = []
 
     def set_solvent_volume(self, sigma, x, y, z, v):
-        self.calls.append((sigma, np.asarray(x), np.asarray(y), np.asarray(z), np.asarray(v)))
+        self.calls.append(
+            (sigma, np.asarray(x), np.asarray(y), np.asarray(z), np.asarray(v))
+        )
 
 
 @pytest.fixture
@@ -81,8 +95,15 @@ def engine_has_volume(monkeypatch):
 
 
 def test_set_solvent_volume_passes_points_and_defaults(engine_has_volume):
-    d = pandas.DataFrame({"atomic_number": [6, 8], "x": [1.0, 2.0], "y": [3.0, 4.0], "z": [5.0, 6.0],
-                          "volume": [10.0, 0.0]})
+    d = pandas.DataFrame(
+        {
+            "atomic_number": [6, 8],
+            "x": [1.0, 2.0],
+            "y": [3.0, 4.0],
+            "z": [5.0, 6.0],
+            "volume": [10.0, 0.0],
+        }
+    )
     m = Capture()
     engine.set_solvent_volume(m, AtomData(data=d), {"solvent_displacement": "volume"})
     sigma, x, y, z, v = m.calls[0]
