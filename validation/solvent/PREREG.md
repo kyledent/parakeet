@@ -154,6 +154,51 @@ lies between the two samplings already in the test.
 - **Reading:** as for the other samplings. In addition, it is reported whether R_int at 1.5 Å/px lies between the
   1.06 and 2.0 values for each particle (monotonic in sampling) or not.
 
+## Amendment 4 (written before the fixed engine is built or run): acceptance of the envelope fix
+
+> Restored to this file on 2026-12-04. It was written on 2026-12-03 at 22:37 UTC, in a separate checkout of this
+> file, before the envelope fix was built (22:40) or run; that copy was not the one committed. The text below is
+> unchanged.
+
+**The fix.** Per slice, the engine smooths the atomic potential p with a Gaussian of width σ_env (in Å), and
+divides it by the slice thickness to get a potential density s (V). It forms an envelope
+e = clamp((s − τ_lo)/(τ_hi − τ_lo), 0, 1), and adds the medium as **p + r·(1 − e)** instead of
+p + (p > 0 ? r/3 : r). The old rule stays selectable, **only** for A/B regression on the same build.
+
+**Calibration, before acceptance.**
+- σ_env = 2.0 Å and the ramp τ_lo/τ_hi = τ_mid·(0.5, 1.5) are fixed here.
+- τ_mid is set once on **2LYZ (hen lysozyme), which is not in the test set**, at 1.06 Å/px. Its value is the one
+  that gives V_G/V_p = 1.00 for 2LYZ, read from a sweep of τ_mid.
+- τ_mid is then frozen and recorded in this file, under Amendment 4a, before the acceptance run.
+
+**Acceptance run.** The three test particles (6SKK, 4V1W, 6Q8Y) at 1.06, 1.5 and 2.0 Å/px, with the same
+arms, estimators, realisations and gates as run 2. Every gate K1–K4 and K2' must pass.
+
+**Acceptance criteria: every cell must pass all three.**
+
+| criterion | tolerance |
+|---|---|
+| R_int | \|R_int − 1\| ≤ 0.05 |
+| X_in | \|X_in\| ≤ max(0.10, 3 × the cell's floor in run 2 / Amendment 3) |
+| halo | \|halo\| ≤ max(10 V·Å, 3 × the cell's floor in run 2 / Amendment 3) |
+
+The resulting tolerances, from the floors measured before the fix:
+
+| particle | Å/px | X_in tolerance | halo tolerance (V·Å) |
+|---|---|---|---|
+| 6SKK | 1.06 / 1.5 / 2.0 | 0.153 / 0.387 / 0.744 | 24.9 / 35.4 / 52.2 |
+| 4V1W | 1.06 / 1.5 / 2.0 | 0.100 / 0.150 / 0.249 | 15.3 / 24.0 / 12.3 |
+| 6Q8Y | 1.06 / 1.5 / 2.0 | 0.100 / 0.100 / 0.100 | 10.0 / 24.3 / 10.2 |
+
+**Regression checks.**
+- **(K5)** In legacy mode, the fixed build reproduces run 2's R_int for 6SKK at 1.06 Å/px within run 2's floor
+  (0.011).
+- **(K6)** The GRF-only arm I has no atoms, so it has no envelope: the far-field mean of P_I(envelope) −
+  P_I(legacy) is below 0.05 V·Å.
+- Parakeet's test suite passes on the fixed build.
+
+**These tolerances are not moved after the run.** A failing cell is reported as a failure.
+
 ### Amendment 4a: the frozen calibration (written before the acceptance run)
 
 2LYZ at 1.06 Å/px, two orientations, σ_env = 2.0 Å, ramp τ_mid·(0.5, 1.5). V_G/V_p falls monotonically with τ_mid:
