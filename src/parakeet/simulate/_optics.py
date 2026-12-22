@@ -272,6 +272,47 @@ class OpticsImageSimulator(object):
             for name, v in own.items()
         }
 
+    def molecule_optical_depth(self, index, shape):
+        """
+        The molecules' change to the inelastic optical depth of frame index,
+        path * (1 / molecule mfp - 1 / ice mfp), from the projected molecule
+        volume the exit wave recorded; None when simulation.molecule_inelastic_mfp_A
+        is unset
+
+        Returns:
+            (delta_tau or None, record or None)
+
+        """
+        mfp_mol = self.simulation.get("molecule_inelastic_mfp_A")
+        if not mfp_mol:
+            return None, None
+        path = parakeet.io.read_extra(self.exit_wave, "molecule_path_A", index)
+        if path is None:
+            raise RuntimeError(
+                "simulation.molecule_inelastic_mfp_A is set but the exit wave "
+                "holds no molecule path: simulate the exit wave with it set (as .h5)"
+            )
+        if path.shape != tuple(shape):
+            raise RuntimeError(
+                "molecule path %s does not match the exit wave %s"
+                % (path.shape, tuple(shape))
+            )
+        mfp_ice, how = self.inelastic_mean_free_paths()["water"]
+        delta = path * (1.0 / mfp_mol - 1.0 / mfp_ice)
+        record = {
+            "molecule_inelastic_mfp_A": float(mfp_mol),
+            "ice_inelastic_mfp_A": float(mfp_ice),
+            "ice_mfp_from": how,
+            "path_mean_A": float(path.mean()),
+            "path_max_A": float(path.max()),
+            "delta_tau_mean": float(delta.mean()),
+            "approximations": [
+                "the molecules' plasmon is ice's",
+                "every atom of the sample counts as a molecule",
+            ],
+        }
+        return delta, record
+
     def optical_depth(self, index, margin):
         """
         The per-pixel inelastic optical depth of frame index, for a sample with
@@ -312,6 +353,9 @@ class OpticsImageSimulator(object):
             )
             tau = np.asarray(thickness / mfp, dtype="float64")
             tau_source = "shape thickness / ice mean free path (%s, %s)" % (mfp, how)
+        delta_mol, mol_record = self.molecule_optical_depth(index, psi.shape)
+        if delta_mol is not None:
+            tau = np.clip(tau + delta_mol, 0.0, None)
         if np.ndim(tau) and tau.shape != psi.shape:
             raise RuntimeError(
                 "unfiltered: optical depth %s does not match the exit wave %s"
@@ -373,13 +417,19 @@ class OpticsImageSimulator(object):
             "tau_min": float(np.min(tau)),
             "tau_max": float(np.max(tau)),
             "sigma_df_zero_loss_A": sigma_0,
+            "molecules": mol_record,
             "bins": rows,
             "approximations": [
                 "the plasmon energy and width are ice's, at every voltage",
                 "the loss electrons carry the elastic image: no angular spread "
                 "of inelastic scattering, no delocalisation",
-                "molecules carry no inelastic path of their own and do not "
-                "displace the ice's",
+                (
+                    "molecules carry no inelastic path of their own and do not "
+                    "displace the ice's"
+                    if mol_record is None
+                    else "molecules: their own path at molecule_inelastic_mfp_A, "
+                    "the ice they displace taken off"
+                ),
             ],
         }
         return image, record
@@ -856,10 +906,14 @@ class OpticsImageSimulator(object):
             if slit_width is None:
                 slit_width = parakeet.inelastic.DEFAULT_SLIT_WIDTH
             zlp_fwhm = microscope.beam.energy_spread * microscope.beam.energy * 1000.0
+            delta_mol, mol_record = self.molecule_optical_depth(index, psi.shape)
             if (self.sample or {}).get("regions"):
                 # Each pixel's path through each material, not one thickness
+                tau = self.optical_depth(index, margin)
+                if delta_mol is not None:
+                    tau = np.clip(tau + delta_mol, 0.0, None)
                 electron_fraction = parakeet.inelastic.filter_transmission_tau(
-                    self.optical_depth(index, margin),
+                    tau,
                     slit_width=slit_width,
                     zlp_fwhm=zlp_fwhm,
                 )
@@ -871,10 +925,21 @@ class OpticsImageSimulator(object):
                     electron_fraction,
                 )
                 record["frame"] = int(index)
+                if mol_record is not None:
+                    record["molecules"] = mol_record
                 self.zero_loss_record = record
                 if self.elastic_out_record is not None:
                     self.elastic_out_record["zero_loss"] = record
                 logger.info("zero_loss: %s" % json.dumps(record))
+            elif delta_mol is not None:
+                mfp_ice = self.inelastic_mean_free_paths()["water"][0]
+                tau = parakeet.inelastic.effective_thickness(shape, angle) / mfp_ice
+                electron_fraction = parakeet.inelastic.filter_transmission_tau(
+                    np.clip(tau + delta_mol, 0.0, None),
+                    slit_width=slit_width,
+                    zlp_fwhm=zlp_fwhm,
+                )
+                logger.info("zero_loss molecules: %s" % json.dumps(mol_record))
             else:
                 electron_fraction = parakeet.inelastic.filter_transmission(
                     shape,
@@ -906,6 +971,13 @@ class OpticsImageSimulator(object):
             logger.info("unfiltered (plasmon): %s" % json.dumps(record))
 
         else:
+            if self.simulation.get("molecule_inelastic_mfp_A"):
+                raise ValueError(
+                    "simulation.molecule_inelastic_mfp_A is not used by the %s "
+                    "model, which takes one thickness for the frame: use "
+                    "zero_loss, or unfiltered with unfiltered_spectrum: plasmon"
+                    % self.simulation["inelastic_model"]
+                )
             if getattr(microscope.lens, "defocus_spread_sigma", None) is not None:
                 raise ValueError(
                     "lens.defocus_spread_sigma is not yet defined for the %s "

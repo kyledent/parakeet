@@ -1438,6 +1438,21 @@ class Simulation(BaseModel):
         None, description="The inelastic model parameters"
     )
 
+    molecule_inelastic_mfp_A: Optional[float] = Field(
+        None,
+        gt=0,
+        description=(
+            "The inelastic mean free path (A) of the sample's molecules. Set, "
+            "the exit wave records each frame's projected molecule volume "
+            "(atoms' displaced volumes per pixel), and the zero_loss and "
+            "plasmon unfiltered models add the molecules' own inelastic path "
+            "and take off the ice they displace: tau += path * (1/this - "
+            "1/the ice's). None (the default) leaves molecules out of the "
+            "inelastic optical depth. Every atom of the sample counts as a "
+            "molecule, so it is not for samples with explicit (atomic) ice"
+        ),
+    )
+
     unfiltered_spectrum: Optional[Literal["landau", "plasmon"]] = Field(
         None,
         description=(

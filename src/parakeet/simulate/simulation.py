@@ -24,6 +24,17 @@ from typing import Tuple
 logger = logging.getLogger(__name__)
 
 
+def _write_extras(writer, index, extras):
+    """Per-frame arrays beside the images (e.g. the molecule path), on writers that hold them"""
+    if not hasattr(writer, "set_extra"):
+        raise RuntimeError(
+            "this output format cannot hold %s: write the exit wave as .h5"
+            % ", ".join(extras)
+        )
+    for name, array in extras.items():
+        writer.set_extra(index, name, array)
+
+
 class Simulation(object):
     """
     An object to wrap the simulation
@@ -99,11 +110,14 @@ class Simulation(object):
                 logger.info(
                     f"    Running job: {i+1}/{self.shape[0]} for image {image_number} fraction {fraction_number} with tilt {angle} degrees"
                 )
-                _, image, metadata = self.simulate_image(i)
+                result = self.simulate_image(i)
+                _, image, metadata = result[:3]
                 if writer is not None:
                     writer.data[i, :, :] = image
                     if metadata is not None:
                         writer.header[i] = metadata
+                    if len(result) > 3:
+                        _write_extras(writer, i, result[3])
         else:
             # Set the maximum number of workers
             self.nproc = min(self.nproc, self.shape[0])
@@ -124,13 +138,16 @@ class Simulation(object):
                 # Wait for results
                 for j, future in enumerate(parakeet.futures.as_completed(futures)):
                     # Get the result
-                    i, image, metadata = future.result()
+                    result = future.result()
+                    i, image, metadata = result[:3]
 
                     # Set the output in the writer
                     if writer is not None:
                         writer.data[i, :, :] = image
                         if metadata is not None:
                             writer.header[i] = metadata
+                        if len(result) > 3:
+                            _write_extras(writer, i, result[3])
 
                     # Write some info
                     vmin = np.min(image)

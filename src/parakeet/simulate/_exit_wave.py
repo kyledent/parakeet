@@ -25,7 +25,12 @@ import parakeet.seeding
 import parakeet.simulate
 from parakeet.config import Device
 from parakeet.simulate.simulation import Simulation
-from parakeet.simulate.engine import SimulationEngine, set_solvent_volume
+from parakeet.simulate.engine import (
+    SimulationEngine,
+    SOLVENT_VOLUME_SIGMA_A,
+    molecule_path_map,
+    set_solvent_volume,
+)
 from parakeet.engine_check import engine_features
 from parakeet.microscope import Microscope
 from functools import singledispatch
@@ -298,6 +303,25 @@ class ExitWaveImageSimulator(object):
         metadata["sensitivity_coefficient"] = self.simulation["sensitivity_coefficient"]
         metadata["exposure_time"] = exposure_time
         metadata["dose"] = electrons_per_angstrom
+
+        # The molecules' projected volume, for their inelastic path in the optics
+        if self.simulation.get("molecule_inelastic_mfp_A"):
+            path = molecule_path_map(
+                atoms,
+                offset - origin[0],
+                offset - origin[1],
+                pixel_size,
+                padding,
+                image.shape,
+                sigma_A=float(
+                    self.simulation.get("solvent_volume_sigma_A")
+                    or SOLVENT_VOLUME_SIGMA_A
+                ),
+            )
+            logger.info(
+                "Molecule path: mean %.4g A, max %.4g A" % (path.mean(), path.max())
+            )
+            return (index, image, metadata, {"molecule_path_A": path})
 
         # Compute the image scaled with Poisson noise
         return (index, image, metadata)

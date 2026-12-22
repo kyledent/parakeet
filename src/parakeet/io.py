@@ -927,6 +927,32 @@ class NexusWriter(Writer):
             )
 
 
+def _nexus_set_extra(self, index, name, array):
+    """
+    Store a per-frame array beside the images, at entry/extras/<name>[index]
+
+    """
+    array = np.asarray(array, dtype="float32")
+    extras = self.handle["entry"].require_group("extras")
+    if name not in extras:
+        extras.create_dataset(
+            name, shape=(self.shape[0],) + array.shape, dtype="float32"
+        )
+    extras[name][index] = array
+
+
+NexusWriter.set_extra = _nexus_set_extra
+
+
+def read_extra(reader, name, index):
+    """A per-frame array stored by set_extra, or None if the file has none"""
+    handle = getattr(reader, "handle", None)
+    try:
+        return np.asarray(handle["entry"]["extras"][name][index], dtype="float64")
+    except (KeyError, TypeError):
+        return None
+
+
 class ImageWriter(Writer):
     """
     Write to a images

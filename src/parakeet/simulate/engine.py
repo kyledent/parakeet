@@ -407,6 +407,61 @@ def set_partial_volume(masker, simulation):
     logger.info("Partial-volume slice masks: %d sub-slice samples" % n)
 
 
+def atom_volumes(atoms):
+    """
+    Each atom's displaced volume (A^3): the atoms' "volume" column, with the
+    protein default for atoms that have none (parakeet.sample.default_volumes)
+
+    Returns:
+        (volumes, number that took the default)
+
+    """
+    d = atoms.data
+    v = d["volume"].to_numpy(dtype="float64") if "volume" in d else np.zeros(len(d))
+    missing = ~(v > 0)
+    if missing.any():
+        v = v.copy()
+        v[missing] = parakeet.sample.default_volumes(
+            d["atomic_number"].to_numpy()[missing]
+        )
+    return v, int(missing.sum())
+
+
+def molecule_path_map(
+    atoms, shift_x, shift_y, pixel_size, first_pixel, shape, sigma_A=0.0
+):
+    """
+    The projected molecule volume per pixel (A, a path length along the beam):
+    each atom's displaced volume over the pixel area, deposited in the pixel it
+    projects into, then spread by a Gaussian of sigma_A (the width over which
+    the engine spreads an atom's displaced volume, so the path and the
+    displacement agree). Coordinates are shifted by (shift_x, shift_y) into
+    the simulation's frame, whose pixel first_pixel is the map's pixel 0. The
+    spread reflects at the map's edges, so the total volume is kept
+
+    """
+    ny, nx = shape
+    if len(atoms.data) == 0:
+        return np.zeros(shape, dtype="float32")
+    v, _ = atom_volumes(atoms)
+    x = atoms.data["x"].to_numpy(dtype="float64") + shift_x
+    y = atoms.data["y"].to_numpy(dtype="float64") + shift_y
+    x0 = first_pixel * pixel_size
+    H, _, _ = np.histogram2d(
+        y,
+        x,
+        bins=(ny, nx),
+        range=((x0, x0 + ny * pixel_size), (x0, x0 + nx * pixel_size)),
+        weights=v,
+    )
+    H = H / pixel_size**2
+    if sigma_A > 0:
+        import scipy.ndimage
+
+        H = scipy.ndimage.gaussian_filter(H, sigma_A / pixel_size, mode="reflect")
+    return H.astype("float32")
+
+
 def set_solvent_volume(masker, atoms, simulation):
     """
     How molecules displace the GRF medium (simulation.solvent_displacement).
@@ -441,13 +496,7 @@ def set_solvent_volume(masker, atoms, simulation):
         masker.set_solvent_volume(sigma, empty, empty, empty, empty)
         return
     d = atoms.data
-    v = d["volume"].to_numpy(dtype="float64") if "volume" in d else np.zeros(len(d))
-    missing = ~(v > 0)
-    if missing.any():
-        v = v.copy()
-        v[missing] = parakeet.sample.default_volumes(
-            d["atomic_number"].to_numpy()[missing]
-        )
+    v, n_default = atom_volumes(atoms)
     masker.set_solvent_volume(
         sigma,
         d["x"].to_numpy(dtype="float64"),
@@ -457,7 +506,7 @@ def set_solvent_volume(masker, atoms, simulation):
     )
     logger.info(
         "Solvent displaced by volume: %d atoms, %.4g A^3 (%d with the default), sigma %g A"
-        % (len(v), v.sum(), int(missing.sum()), sigma)
+        % (len(v), v.sum(), n_default, sigma)
     )
 
 
