@@ -616,6 +616,19 @@ class Lens(BaseModel):
 
     current_spread: float = Field(0.33e-6, description="The current spread (dI/I)")
 
+    defocus_spread_sigma: Optional[float] = Field(
+        None,
+        ge=0,
+        description=(
+            "The total defocus spread (A, standard deviation), taken as given "
+            "in place of the one derived from c_c, the energy spread and the "
+            "voltage and current stabilities; for an instrument whose "
+            "temporal envelope is known but not its parts. None (the default) "
+            "derives it. Not yet defined for the energy-binned inelastic "
+            "models (unfiltered, mp_loss, cc_corrected), which refuse it"
+        ),
+    )
+
 
 class Detector(BaseModel):
     """

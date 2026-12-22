@@ -52,6 +52,27 @@ def defocus_spread(Cc, dEE, dII, dVV):
     return Cc * sqrt((dEE) ** 2 + (2 * dII) ** 2 + (dVV) ** 2)
 
 
+def defocus_spread_sigma(microscope):
+    """
+    The defocus spread (A, standard deviation) of the objective lens: the
+    lens's defocus_spread_sigma when it is given, otherwise derived from Cc,
+    the energy spread and the current and voltage stabilities (Kirkland 3.41,
+    1/e half widths, converted to a standard deviation)
+
+    """
+    given = getattr(microscope.lens, "defocus_spread_sigma", None)
+    if given is not None:
+        return float(given)
+    return multem.iehwgd_to_sigma(
+        defocus_spread(
+            microscope.lens.c_c * 1e-3 / 1e-10,  # Convert from mm to A
+            microscope.beam.energy_spread,
+            microscope.lens.current_spread,
+            microscope.beam.acceleration_voltage_spread,
+        )
+    )
+
+
 def ice_centre(sample_centre, offset, origin, shift):
     """
     The centre of the sample's ice in the simulation's frame.
@@ -641,14 +662,7 @@ class SimulationEngine(object):
         #     input_multislice.phase_shift = pi / 2.0
 
         # defocus spread function
-        input_multislice.obj_lens_ti_sigma = multem.iehwgd_to_sigma(
-            defocus_spread(
-                microscope.lens.c_c * 1e-3 / 1e-10,  # Convert from mm to A
-                microscope.beam.energy_spread,
-                microscope.lens.current_spread,
-                microscope.beam.acceleration_voltage_spread,
-            )
-        )
+        input_multislice.obj_lens_ti_sigma = defocus_spread_sigma(microscope)
 
         # zero defocus reference
         if centre is not None:
@@ -774,14 +788,7 @@ class SimulationEngine(object):
         #     input_multislice.phase_shift = pi / 2.0
 
         # defocus spread function
-        input_multislice.obj_lens_ti_sigma = multem.iehwgd_to_sigma(
-            defocus_spread(
-                microscope.lens.c_c * 1e-3 / 1e-10,  # Convert from mm to A
-                microscope.beam.energy_spread,
-                microscope.lens.current_spread,
-                microscope.beam.acceleration_voltage_spread,
-            )
-        )
+        input_multislice.obj_lens_ti_sigma = defocus_spread_sigma(microscope)
 
         # zero defocus reference
         if centre is not None:

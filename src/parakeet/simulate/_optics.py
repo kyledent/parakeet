@@ -30,7 +30,11 @@ try:  # optional at import: parakeet.sample.check_regions must import without CU
     import multem
 except Exception:  # ImportError, or the extension failing to load (no libcuda)
     multem = None
-from parakeet.simulate.engine import SimulationEngine, defocus_spread
+from parakeet.simulate.engine import (
+    SimulationEngine,
+    defocus_spread,
+    defocus_spread_sigma,
+)
 from parakeet.simulate._fft_backend import fft2, ifft2, from_numpy, to_numpy
 from parakeet.simulate._fast_ctf import compute_ctf as fast_ctf
 from parakeet.microscope import Microscope
@@ -595,14 +599,7 @@ class OpticsImageSimulator(object):
         q_grid = np.sqrt(q2_grid)
 
         # Pre-compute coherence parameters (shared across energy bins)
-        Cc_A = self.microscope.lens.c_c * 1e7  # mm -> A
-        ds = defocus_spread(
-            Cc_A,
-            self.microscope.beam.energy_spread,
-            self.microscope.lens.current_spread,
-            self.microscope.beam.acceleration_voltage_spread,
-        )
-        sigma_df = multem.iehwgd_to_sigma(ds)
+        sigma_df = defocus_spread_sigma(self.microscope)
         sigma_source = multem.mrad_to_sigma(
             self.microscope.beam.energy,
             self.microscope.beam.illumination_semiangle,
@@ -788,6 +785,13 @@ class OpticsImageSimulator(object):
             image *= electron_fraction
 
         else:
+            if getattr(microscope.lens, "defocus_spread_sigma", None) is not None:
+                raise ValueError(
+                    "lens.defocus_spread_sigma is not yet defined for the %s "
+                    "model: its energy bins derive their own spreads from c_c "
+                    "and the source's energy spread"
+                    % self.simulation["inelastic_model"]
+                )
             if (self.sample or {}).get("regions"):
                 logger.warning(
                     "The %s model uses the sample shape's thickness, not the "

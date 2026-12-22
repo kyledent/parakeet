@@ -49,6 +49,7 @@ class Lens(object):
         outer_aper_ang: float = 0.0,
         c_c: float = 0.0,
         current_spread: float = 0.0,
+        defocus_spread_sigma: float = None,
     ):
         """
         Initialise the lens
@@ -84,6 +85,8 @@ class Lens(object):
             outer_aper_ang: The outer aperture (mrad)
             c_c: The chromatic abberation (mm)
             current_spread: dI / I where dI is the 1/e half width
+            defocus_spread_sigma: The total defocus spread (A, standard
+                deviation) taken as given; None derives it
 
         """
         self.m = m
@@ -116,6 +119,7 @@ class Lens(object):
         self.outer_aper_ang = outer_aper_ang
         self.c_c = c_c
         self.current_spread = current_spread
+        self.defocus_spread_sigma = defocus_spread_sigma
 
 
 def new(config: parakeet.config.Lens) -> Lens:
