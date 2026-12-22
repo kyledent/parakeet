@@ -427,8 +427,42 @@ def atom_volumes(atoms):
     return v, int(missing.sum())
 
 
+def nucleic_atoms(atoms):
+    """
+    Which atoms are nucleic acid, read from their displaced volumes: an atom's
+    volume over its mass is Parakeet's partial specific volume for its class
+    (parakeet.sample.VOLUME_CLASSES), with or without its implicit hydrogens,
+    so nucleic acid (0.55) and protein or other (0.73) fall apart. Atoms with
+    no volume take the protein default. A volume outside both classes' ranges
+    is refused
+
+    """
+    import gemmi
+
+    vbar_p = parakeet.sample.VOLUME_CLASSES["protein"][0]
+    vbar_n, h_n = parakeet.sample.VOLUME_CLASSES["nucleic"]
+    k = parakeet.sample.CM3_PER_G_TO_A3_PER_DA
+    d = atoms.data
+    z = d["atomic_number"].to_numpy()
+    mass = np.array([gemmi.Element(int(e)).weight for e in z], dtype="float64")
+    v, _ = atom_volumes(atoms)
+    ratio = v / (mass * k)
+    # nucleic: vbar_n x (1 + h_n m_H / m) at most (the lightest heavy atom, C)
+    # (1e-3 relative: atomic weights differ between tables in the 4th digit)
+    n_max = vbar_n * (1 + h_n * 1.008 / 12.011) * (1 + 1e-3)
+    nucleic = ratio <= n_max
+    protein = ratio >= vbar_p * (1 - 1e-3)
+    bad = ~(nucleic | protein)
+    if bad.any():
+        raise ValueError(
+            "%d atoms have a volume per mass (%.3g..%.3g) of neither class"
+            % (int(bad.sum()), float(ratio[bad].min()), float(ratio[bad].max()))
+        )
+    return nucleic
+
+
 def molecule_path_map(
-    atoms, shift_x, shift_y, pixel_size, first_pixel, shape, sigma_A=0.0
+    atoms, shift_x, shift_y, pixel_size, first_pixel, shape, sigma_A=0.0, select=None
 ):
     """
     The projected molecule volume per pixel (A, a path length along the beam):
@@ -446,6 +480,8 @@ def molecule_path_map(
     v, _ = atom_volumes(atoms)
     x = atoms.data["x"].to_numpy(dtype="float64") + shift_x
     y = atoms.data["y"].to_numpy(dtype="float64") + shift_y
+    if select is not None:
+        v, x, y = v[select], x[select], y[select]
     x0 = first_pixel * pixel_size
     H, _, _ = np.histogram2d(
         y,

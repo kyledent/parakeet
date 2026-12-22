@@ -16,7 +16,7 @@ import yaml
 from enum import Enum
 from pydantic import ConfigDict, BaseModel as PydanticBaseModel
 from pydantic import Field
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from typing import Any
 from typing import Dict
 from typing import List
@@ -1452,6 +1452,39 @@ class Simulation(BaseModel):
             "molecule, so it is not for samples with explicit (atomic) ice"
         ),
     )
+
+    molecule_inelastic_ratio: Optional[Dict[Literal["protein", "nucleic"], float]] = (
+        Field(
+            None,
+            description=(
+                "The molecules' inelastic mean free paths as ratios to the ice's, "
+                "per residue class: {protein: r_p, nucleic: r_n}, both given. Each "
+                "atom's class is read from its displaced volume (Parakeet's "
+                "VOLUME_CLASSES; other residues count as protein), the exit wave "
+                "records one projected path per class, and the zero_loss and "
+                "plasmon unfiltered models add path_c * (1/(r_c * ice mfp) - "
+                "1/ice mfp). Not with molecule_inelastic_mfp_A"
+            ),
+        )
+    )
+
+    @field_validator("molecule_inelastic_ratio")
+    @classmethod
+    def _ratio_both(cls, v):
+        if v is not None:
+            if set(v) != {"protein", "nucleic"}:
+                raise ValueError("molecule_inelastic_ratio needs protein and nucleic")
+            if any(not (x > 0) for x in v.values()):
+                raise ValueError("molecule_inelastic_ratio values must be > 0")
+        return v
+
+    @model_validator(mode="after")
+    def _one_molecule_rule(self):
+        if self.molecule_inelastic_ratio is not None and self.molecule_inelastic_mfp_A:
+            raise ValueError(
+                "give molecule_inelastic_mfp_A or molecule_inelastic_ratio, not both"
+            )
+        return self
 
     unfiltered_spectrum: Optional[Literal["landau", "plasmon"]] = Field(
         None,

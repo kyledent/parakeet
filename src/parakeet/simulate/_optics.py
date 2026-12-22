@@ -283,6 +283,9 @@ class OpticsImageSimulator(object):
             (delta_tau or None, record or None)
 
         """
+        ratios = self.simulation.get("molecule_inelastic_ratio")
+        if ratios:
+            return self._molecule_optical_depth_by_class(index, shape, ratios)
         mfp_mol = self.simulation.get("molecule_inelastic_mfp_A")
         if not mfp_mol:
             return None, None
@@ -309,6 +312,49 @@ class OpticsImageSimulator(object):
             "approximations": [
                 "the molecules' plasmon is ice's",
                 "every atom of the sample counts as a molecule",
+            ],
+        }
+        return delta, record
+
+    def _molecule_optical_depth_by_class(self, index, shape, ratios):
+        """molecule_optical_depth with one path and one mfp ratio to ice per class"""
+        mfp_ice, how = self.inelastic_mean_free_paths()["water"]
+        delta = np.zeros(tuple(shape))
+        paths = {}
+        for name in ("protein", "nucleic"):
+            path = parakeet.io.read_extra(
+                self.exit_wave, "molecule_path_%s_A" % name, index
+            )
+            if path is None:
+                raise RuntimeError(
+                    "simulation.molecule_inelastic_ratio is set but the exit wave "
+                    "holds no per-class molecule path: simulate the exit wave with "
+                    "it set (as .h5)"
+                )
+            if path.shape != tuple(shape):
+                raise RuntimeError(
+                    "molecule path %s does not match the exit wave %s"
+                    % (path.shape, tuple(shape))
+                )
+            r = float(ratios[name])
+            delta = delta + path * (1.0 / (r * mfp_ice) - 1.0 / mfp_ice)
+            paths[name] = {
+                "ratio_to_ice": r,
+                "mfp_A": r * mfp_ice,
+                "path_mean_A": float(path.mean()),
+                "path_max_A": float(path.max()),
+            }
+        record = {
+            "molecule_inelastic_ratio": {k: float(v) for k, v in ratios.items()},
+            "ice_inelastic_mfp_A": float(mfp_ice),
+            "ice_mfp_from": how,
+            "classes": paths,
+            "delta_tau_mean": float(delta.mean()),
+            "approximations": [
+                "the molecules' plasmon is ice's",
+                "every atom of the sample counts as a molecule",
+                "an atom's class is read from its displaced volume; other "
+                "residues count as protein",
             ],
         }
         return delta, record
@@ -427,7 +473,7 @@ class OpticsImageSimulator(object):
                     "molecules carry no inelastic path of their own and do not "
                     "displace the ice's"
                     if mol_record is None
-                    else "molecules: their own path at molecule_inelastic_mfp_A, "
+                    else "molecules: their own path (molecule_inelastic_mfp_A or _ratio), "
                     "the ice they displace taken off"
                 ),
             ],
@@ -971,9 +1017,11 @@ class OpticsImageSimulator(object):
             logger.info("unfiltered (plasmon): %s" % json.dumps(record))
 
         else:
-            if self.simulation.get("molecule_inelastic_mfp_A"):
+            if self.simulation.get("molecule_inelastic_mfp_A") or self.simulation.get(
+                "molecule_inelastic_ratio"
+            ):
                 raise ValueError(
-                    "simulation.molecule_inelastic_mfp_A is not used by the %s "
+                    "simulation.molecule_inelastic_mfp_A (or _ratio) is not used by the %s "
                     "model, which takes one thickness for the frame: use "
                     "zero_loss, or unfiltered with unfiltered_spectrum: plasmon"
                     % self.simulation["inelastic_model"]

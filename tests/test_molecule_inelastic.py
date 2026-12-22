@@ -50,6 +50,55 @@ def test_path_map_empty():
     assert not molecule_path_map(atoms, 0, 0, 1.0, 0, (4, 4)).any()
 
 
+def test_nucleic_atoms_from_volumes():
+    import parakeet.sample as ps
+    from parakeet.simulate.engine import nucleic_atoms
+
+    rows = [
+        (6, ps.atom_volume(12.011, "protein", True), False),
+        (8, ps.atom_volume(15.999, "protein", False), False),
+        (6, ps.atom_volume(12.011, "nucleic", True), True),
+        (15, ps.atom_volume(30.974, "nucleic", True), True),
+        (1, ps.atom_volume(1.008, "nucleic", False), True),
+        (1, ps.atom_volume(1.008, "protein", False), False),
+        (6, 0.0, False),  # no volume: the protein default
+        (20, ps.atom_volume(40.078, "other", False), False),
+    ]
+    atoms = _Atoms(
+        atomic_number=[r[0] for r in rows],
+        x=[0.0] * len(rows),
+        y=[0.0] * len(rows),
+        z=[0.0] * len(rows),
+        volume=[r[1] for r in rows],
+    )
+    assert nucleic_atoms(atoms).tolist() == [r[2] for r in rows]
+    bad = _Atoms(
+        atomic_number=[6], x=[0.0], y=[0.0], z=[0.0], volume=[12.011 * 1.66054 * 0.65]
+    )
+    with pytest.raises(ValueError, match="neither class"):
+        nucleic_atoms(bad)
+
+
+def test_ratio_config_rules():
+    import parakeet.config
+
+    s = parakeet.config.Simulation(
+        molecule_inelastic_ratio={"protein": 0.61, "nucleic": 0.52}
+    )
+    assert s.molecule_inelastic_ratio == {"protein": 0.61, "nucleic": 0.52}
+    with pytest.raises(ValueError):
+        parakeet.config.Simulation(molecule_inelastic_ratio={"protein": 0.61})
+    with pytest.raises(ValueError):
+        parakeet.config.Simulation(
+            molecule_inelastic_ratio={"protein": 0.61, "nucleic": 0.0}
+        )
+    with pytest.raises(ValueError):
+        parakeet.config.Simulation(
+            molecule_inelastic_ratio={"protein": 0.61, "nucleic": 0.52},
+            molecule_inelastic_mfp_A=2000.0,
+        )
+
+
 multem = pytest.importorskip("multem")
 
 import parakeet.io  # noqa: E402
@@ -59,7 +108,7 @@ import parakeet.simulate  # noqa: E402
 from test_full_ctf import _optics  # noqa: E402
 
 
-def _exit_wave(tmp_path, mfp_mol):
+def _exit_wave(tmp_path, mfp_mol, ratio=None):
     n, px = 64, 1.0
     field = n * px
     rng = np.random.default_rng(3)
@@ -91,6 +140,7 @@ def _exit_wave(tmp_path, mfp_mol):
             "margin": 0,
             "padding": 8,
             "molecule_inelastic_mfp_A": mfp_mol,
+            "molecule_inelastic_ratio": ratio,
         },
         "multiprocessing": {"device": "cpu", "nproc": 1},
         "output": {"dtype": "float32"},
@@ -154,3 +204,23 @@ def test_landau_refuses(tmp_path):
     landau = _with(config, inelastic_model="unfiltered")
     with pytest.raises(ValueError, match="molecule_inelastic_mfp_A"):
         _optics(tmp_path, landau, "landau")
+
+
+def test_ratio_matches_one_length_for_protein(tmp_path):
+    from parakeet.inelastic import MEAN_FREE_PATH
+
+    r = 0.61
+    config, _ = _exit_wave(tmp_path, None, ratio={"protein": r, "nucleic": 0.52})
+    ew = parakeet.io.open(str(tmp_path / "exit_wave.h5"))
+    p_prot = parakeet.io.read_extra(ew, "molecule_path_protein_A", 0)
+    p_nuc = parakeet.io.read_extra(ew, "molecule_path_nucleic_A", 0)
+    assert p_prot.sum() > 0 and not p_nuc.any()  # an all-alanine model
+    by_ratio = _optics(tmp_path, _with(config, inelastic_model="zero_loss"), "ratio")
+    # the same frame with the equivalent single length (the exit wave's own path map is
+    # not needed for that rule: write a second exit wave)
+    (tmp_path / "one").mkdir()
+    config1, _ = _exit_wave(tmp_path / "one", r * float(MEAN_FREE_PATH))
+    by_length = _optics(
+        tmp_path / "one", _with(config1, inelastic_model="zero_loss"), "len"
+    )
+    assert np.allclose(by_ratio, by_length, rtol=1e-6, atol=1e-7)

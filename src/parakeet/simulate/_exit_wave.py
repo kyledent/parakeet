@@ -29,6 +29,7 @@ from parakeet.simulate.engine import (
     SimulationEngine,
     SOLVENT_VOLUME_SIGMA_A,
     molecule_path_map,
+    nucleic_atoms,
     set_solvent_volume,
 )
 from parakeet.engine_check import engine_features
@@ -305,6 +306,30 @@ class ExitWaveImageSimulator(object):
         metadata["dose"] = electrons_per_angstrom
 
         # The molecules' projected volume, for their inelastic path in the optics
+        sigma_path = float(
+            self.simulation.get("solvent_volume_sigma_A") or SOLVENT_VOLUME_SIGMA_A
+        )
+        if self.simulation.get("molecule_inelastic_ratio"):
+            nucleic = (
+                nucleic_atoms(atoms) if len(atoms.data) else np.zeros(0, dtype=bool)
+            )
+            extras = {}
+            for name, sel in (("protein", ~nucleic), ("nucleic", nucleic)):
+                extras["molecule_path_%s_A" % name] = molecule_path_map(
+                    atoms,
+                    offset - origin[0],
+                    offset - origin[1],
+                    pixel_size,
+                    padding,
+                    image.shape,
+                    sigma_A=sigma_path,
+                    select=sel,
+                )
+            logger.info(
+                "Molecule paths: %d protein/other and %d nucleic atoms"
+                % (int((~nucleic).sum()), int(nucleic.sum()))
+            )
+            return (index, image, metadata, extras)
         if self.simulation.get("molecule_inelastic_mfp_A"):
             path = molecule_path_map(
                 atoms,
@@ -313,10 +338,7 @@ class ExitWaveImageSimulator(object):
                 pixel_size,
                 padding,
                 image.shape,
-                sigma_A=float(
-                    self.simulation.get("solvent_volume_sigma_A")
-                    or SOLVENT_VOLUME_SIGMA_A
-                ),
+                sigma_A=sigma_path,
             )
             logger.info(
                 "Molecule path: mean %.4g A, max %.4g A" % (path.mean(), path.max())
