@@ -1438,6 +1438,20 @@ class Simulation(BaseModel):
         None, description="The inelastic model parameters"
     )
 
+    unfiltered_spectrum: Optional[Literal["landau", "plasmon"]] = Field(
+        None,
+        description=(
+            "The energy-loss spectrum of the unfiltered model. None or landau "
+            "(the default): a Landau distribution over the sample shape's "
+            "thickness. plasmon: Poisson multiples of the plasmon over each "
+            "pixel's optical depth (the regions' materials, or the shape's "
+            "thickness over the ice's inelastic mean free path), the zero-loss "
+            "filter's spectrum, in bins n = 0..3 and a remainder; each bin's "
+            "weight goes on the exit wave's amplitude before it is imaged at "
+            "its own energy and defocus"
+        ),
+    )
+
     mp_loss_width: Optional[float] = Field(
         None,
         description=(

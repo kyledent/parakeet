@@ -8,6 +8,8 @@
 #
 import contextlib
 import logging
+import math
+
 import numpy as np
 import parakeet.landau
 import scipy.signal
@@ -208,6 +210,68 @@ _EXACT_CHUNK = None
 # Whether exact tracing asks only the regions a chunk's lines can meet (the
 # maps are the same either way; tests switch it off to show that)
 CULL_REGIONS = True
+
+
+def plasmon_bins(tau, n_max=3, plasmon_energy=None, plasmon_fwhm=None, tiny=1e-6):
+    """
+    The unfiltered frame's energy-loss bins for an optical depth tau (a number,
+    or one per pixel): Poisson multiples of the plasmon, n = 0..n_max, and a
+    remainder bin for n > n_max at its weighted mean order
+
+    Args:
+        tau: The inelastic optical depth t / lambda (number or array)
+        n_max: The highest order kept as its own bin
+        plasmon_energy: The plasmon energy (eV), default amorphous ice
+        plasmon_fwhm: The plasmon FWHM (eV), default amorphous ice; order n has
+            FWHM plasmon_fwhm * sqrt(n)
+        tiny: A remainder bin whose mean weight is below this is dropped (its
+            weight goes to n_max)
+
+    Returns:
+        list of dicts: n (the order, a float for the remainder), weight (the
+        per-pixel weight, same shape as tau), loss_eV, loss_fwhm_eV (0 for
+        n = 0: the zero-loss peak has the source's width, which the caller
+        adds). The weights sum to 1 at every pixel
+
+    """
+    if plasmon_energy is None:
+        plasmon_energy = ICE_PLASMON_ENERGY
+    if plasmon_fwhm is None:
+        plasmon_fwhm = ICE_PLASMON_FWHM
+    tau = np.asarray(tau, dtype="float64")
+    if np.any(tau < 0) or not np.all(np.isfinite(tau)):
+        raise ValueError("plasmon_bins: the optical depth must be finite and >= 0")
+    bins = []
+    total = np.zeros_like(tau)
+    mean_n = np.zeros_like(tau)
+    for n in range(n_max + 1):
+        w = np.exp(-tau) * tau**n / math.factorial(n)
+        total = total + w
+        mean_n = mean_n + n * w
+        bins.append(
+            {
+                "n": float(n),
+                "weight": w,
+                "loss_eV": n * plasmon_energy,
+                "loss_fwhm_eV": plasmon_fwhm * math.sqrt(n),
+            }
+        )
+    rest = np.clip(1.0 - total, 0.0, None)
+    if float(np.mean(rest)) > tiny:
+        # the remainder's mean order, averaged over the field by its weight
+        nbar = float(np.sum(tau - mean_n) / np.sum(rest))
+        nbar = max(nbar, n_max + 1.0)
+        bins.append(
+            {
+                "n": nbar,
+                "weight": rest,
+                "loss_eV": nbar * plasmon_energy,
+                "loss_fwhm_eV": plasmon_fwhm * math.sqrt(nbar),
+            }
+        )
+    else:
+        bins[-1]["weight"] = bins[-1]["weight"] + rest
+    return bins
 
 
 def _exact_chunk(start):

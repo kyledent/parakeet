@@ -286,6 +286,104 @@ class OpticsImageSimulator(object):
             tau += length / mfp[material]
         return tau
 
+    def unfiltered_plasmon(
+        self, index, margin, angle, psi, psi_fft, microscope, defocus, image_bin
+    ):
+        """
+        The unfiltered frame with the plasmon spectrum: each pixel's optical
+        depth (the regions' materials, or the shape's thickness over the ice's
+        mean free path) gives Poisson weights for n = 0..3 plasmons and a
+        remainder (parakeet.inelastic.plasmon_bins). Each bin's weight goes on
+        the exit wave's amplitude, and the bin is imaged at its own energy,
+        at the defocus its loss gives through Cc (overfocus), and with its
+        loss peak's width added to the defocus spread. The intensities add.
+
+        Returns:
+            (image, record)
+
+        """
+        if (self.sample or {}).get("regions"):
+            tau = self.optical_depth(index, margin)
+            tau_source = "regions"
+        else:
+            mfp, how = self.inelastic_mean_free_paths()["water"]
+            thickness = parakeet.inelastic.effective_thickness(
+                self.sample["shape"], angle
+            )
+            tau = np.asarray(thickness / mfp, dtype="float64")
+            tau_source = "shape thickness / ice mean free path (%s, %s)" % (mfp, how)
+        if np.ndim(tau) and tau.shape != psi.shape:
+            raise RuntimeError(
+                "unfiltered: optical depth %s does not match the exit wave %s"
+                % (tau.shape, psi.shape)
+            )
+        bins = parakeet.inelastic.plasmon_bins(tau)
+        energy0_eV = microscope.beam.energy * 1000.0
+        cc_A = microscope.lens.c_c * 1e7
+        sigma_0 = float(defocus_spread_sigma(microscope))
+        image = None
+        rows = []
+        for b in bins:
+            loss = b["loss_eV"]
+            energy_kev = (energy0_eV - loss) / 1000.0
+            defocus_n = defocus + cc_A * loss / energy0_eV
+            loss_sigma_eV = b["loss_fwhm_eV"] / (2.0 * np.sqrt(2.0 * np.log(2.0)))
+            sigma_n = float(np.hypot(sigma_0, cc_A * loss_sigma_eV / energy0_eV))
+            sigma_src = multem.mrad_to_sigma(
+                energy_kev, microscope.beam.illumination_semiangle
+            )
+            w = b["weight"]
+            if np.ndim(w):
+                fft_n = fft2(psi * np.sqrt(w).astype(psi.dtype))
+                scale = 1.0
+            else:
+                fft_n = psi_fft
+                scale = float(w)
+            image_n = image_bin(
+                fft_n,
+                energy_kev,
+                defocus_n,
+                microscope.lens.c_30,
+                sigma_n,
+                sigma_src,
+                sigma_df_given=True,
+            )
+            if scale != 1.0:
+                image_n = image_n * scale
+            image = image_n if image is None else image + image_n
+            rows.append(
+                {
+                    "n": b["n"],
+                    "mean_weight": float(np.mean(w)),
+                    "loss_eV": float(loss),
+                    "defocus_A": float(defocus_n),
+                    "sigma_df_A": sigma_n,
+                }
+            )
+        record = {
+            "model": "unfiltered",
+            "spectrum": "plasmon (Poisson multiples)",
+            "plasmon_energy_eV": parakeet.inelastic.ICE_PLASMON_ENERGY,
+            "plasmon_fwhm_eV": parakeet.inelastic.ICE_PLASMON_FWHM,
+            "optical_depth_from": tau_source,
+            "mean_free_paths_A": {
+                k: v for k, (v, _) in self.inelastic_mean_free_paths().items()
+            },
+            "tau_mean": float(np.mean(tau)),
+            "tau_min": float(np.min(tau)),
+            "tau_max": float(np.max(tau)),
+            "sigma_df_zero_loss_A": sigma_0,
+            "bins": rows,
+            "approximations": [
+                "the plasmon energy and width are ice's, at every voltage",
+                "the loss electrons carry the elastic image: no angular spread "
+                "of inelastic scattering, no delocalisation",
+                "molecules carry no inelastic path of their own and do not "
+                "displace the ice's",
+            ],
+        }
+        return image, record
+
     def elastic_out(self, index, margin):
         """
         The elastic-out optical depth of frame index (parakeet.elastic): each
@@ -634,6 +732,7 @@ class OpticsImageSimulator(object):
             sigma_df_val,
             sigma_src_val,
             energy_spread=None,
+            sigma_df_given=False,
         ):
             """Compute the CTF and apply it to the FFT'd exit wave: the fast
             pure-Python CTF when it is exact for this lens, MULTEM's otherwise"""
@@ -644,6 +743,8 @@ class OpticsImageSimulator(object):
                 m.beam.energy = energy_kev
                 if energy_spread is not None:
                     m.beam.energy_spread = energy_spread
+                if sigma_df_given:
+                    m.lens.defocus_spread_sigma = float(sigma_df_val)
                 m.lens.c_10 = c_10
                 m.lens.c_30 = c_30_mm
                 engine = SimulationEngine(
@@ -692,6 +793,7 @@ class OpticsImageSimulator(object):
         # amplitude factor from each pixel's path through each material
         self.elastic_out_record = None
         self.zero_loss_record = None
+        self.unfiltered_record = None
         intensity_before = None
         if self.simulation.get("elastic_out"):
             tau_el, record = self.elastic_out(index, margin)
@@ -783,6 +885,25 @@ class OpticsImageSimulator(object):
 
             # Scale the image by the fraction of electrons
             image *= electron_fraction
+
+        elif (
+            self.simulation["inelastic_model"] == "unfiltered"
+            and self.simulation.get("unfiltered_spectrum") == "plasmon"
+        ):
+            image, record = self.unfiltered_plasmon(
+                index,
+                margin,
+                angle,
+                psi,
+                psi_fft,
+                microscope,
+                defocus,
+                _compute_ctf_and_apply,
+            )
+            electron_fraction = 1.0
+            record["frame"] = int(index)
+            self.unfiltered_record = record
+            logger.info("unfiltered (plasmon): %s" % json.dumps(record))
 
         else:
             if getattr(microscope.lens, "defocus_spread_sigma", None) is not None:
