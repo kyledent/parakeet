@@ -904,18 +904,20 @@ class OpticsImageSimulator(object):
                 % ", ".join(full_ctf)
             )
 
-        def _compute_ctf_and_apply(
-            psi_fft,
+        def _raw_ctf(
             energy_kev,
             c_10,
             c_30_mm,
             sigma_df_val,
             sigma_src_val,
-            energy_spread=None,
-            sigma_df_given=False,
+            energy_spread,
+            sigma_df_given,
+            coherent=False,
         ):
-            """Compute the CTF and apply it to the FFT'd exit wave: the fast
-            pure-Python CTF when it is exact for this lens, MULTEM's otherwise"""
+            """The lens CTF before the aperture and phase plate: the fast
+            pure-Python CTF when it is exact for this lens, MULTEM's otherwise.
+            coherent=True switches the envelopes off (no defocus spread, no
+            illumination angle), leaving the phase and the band limit"""
             if full_ctf:
                 # this frame's microscope (Cs and Cc may be zeroed by the
                 # cc_corrected model), at this call's energy, defocus and Cs
@@ -923,7 +925,10 @@ class OpticsImageSimulator(object):
                 m.beam.energy = energy_kev
                 if energy_spread is not None:
                     m.beam.energy_spread = energy_spread
-                if sigma_df_given:
+                if coherent:
+                    m.lens.defocus_spread_sigma = 0.0
+                    m.beam.illumination_semiangle = 0.0
+                elif sigma_df_given:
                     m.lens.defocus_spread_sigma = float(sigma_df_val)
                 m.lens.c_10 = c_10
                 m.lens.c_30 = c_30_mm
@@ -944,24 +949,84 @@ class OpticsImageSimulator(object):
                         "MULTEM CTF %s does not match the exit wave grid %s"
                         % (ctf.shape, ctf_shape)
                     )
-            else:
-                ctf = fast_ctf(
-                    ctf_shape,
-                    pixel_size,
-                    energy_kev,
-                    c_10,
-                    c_30_mm,
-                    sigma_df_val,
-                    sigma_src_val,
-                    q2=q2_grid,
-                    q=q_grid,
-                )
+                return ctf
+            return fast_ctf(
+                ctf_shape,
+                pixel_size,
+                energy_kev,
+                c_10,
+                c_30_mm,
+                0.0 if coherent else sigma_df_val,
+                0.0 if coherent else sigma_src_val,
+                q2=q2_grid,
+                q=q_grid,
+            )
+
+        def _lens(ctf):
             if aperture_mask is not None:
                 ctf = ctf * aperture_mask
             if phase_plate_shift is not None:
                 ctf = ctf * phase_plate_shift
-            psi_out = to_numpy(ifft2(psi_fft * from_numpy(ctf)))
-            return np.abs(psi_out) ** 2
+            return from_numpy(ctf)
+
+        def _compute_ctf_and_apply(
+            psi_fft,
+            energy_kev,
+            c_10,
+            c_30_mm,
+            sigma_df_val,
+            sigma_src_val,
+            energy_spread=None,
+            sigma_df_given=False,
+        ):
+            """Compute the CTF and apply it to the FFT'd exit wave; with
+            simulation.envelope_background, give back what the envelopes took"""
+            args = (
+                energy_kev,
+                c_10,
+                c_30_mm,
+                sigma_df_val,
+                sigma_src_val,
+                energy_spread,
+                sigma_df_given,
+            )
+            ctf_dev = _lens(_raw_ctf(*args))
+            image = np.abs(to_numpy(ifft2(psi_fft * ctf_dev))) ** 2
+            if envelope_background:
+                ctf0_dev = _lens(_raw_ctf(*args, coherent=True))
+                image = image + _envelope_background(
+                    psi_fft, ctf_dev, ctf0_dev, energy_kev
+                )
+            return image
+
+        envelope_background = self.simulation.get("envelope_background")
+        self.envelope_record = [] if envelope_background else None
+
+        def _envelope_background(psi_fft, ctf_dev, ctf0_dev, energy_kev):
+            """What the envelopes E took inside the aperture and band limit.
+            ctf0 is the lens with no envelopes (|ctf0| = 1 where it passes,
+            0 where it stops) and |ctf| = |ctf0| E.
+              uniform: the mean sum |psi(q)|^2 (|ctf0|^2 - |ctf|^2) / N^2;
+              local:   |IFFT(psi_hat ctf0 sqrt(1 - E^2))|^2, the same mean,
+                       returned where the scattering came from"""
+            p2 = psi_fft.real**2 + psi_fft.imag**2
+            c2 = ctf_dev.real**2 + ctf_dev.imag**2
+            c02 = ctf0_dev.real**2 + ctf0_dev.imag**2
+            n2 = float(psi_fft.size) ** 2
+            kept = float((p2 * c2).sum()) / n2
+            passed = float((p2 * c02).sum()) / n2
+            record = {
+                "energy_kev": float(energy_kev),
+                "form": envelope_background,
+                "passed_mean": passed,
+                "coherent_mean": kept,
+                "background_mean": max(passed - kept, 0.0),
+            }
+            self.envelope_record.append(record)
+            if envelope_background == "uniform":
+                return np.float32(record["background_mean"])
+            rest = ctf0_dev * (c02 - c2).clip(0.0, None) ** 0.5
+            return np.abs(to_numpy(ifft2(psi_fft * rest))) ** 2
 
         # Get the specimen atoms
         logger.info(f"Simulating image {index+1}")
@@ -1290,6 +1355,12 @@ class OpticsImageSimulator(object):
             "Ideal image min/mean/max: %f/%f/%f"
             % (np.min(image), np.mean(image), np.max(image))
         )
+
+        if self.envelope_record is not None:
+            logger.info(
+                "envelope_background: %s"
+                % json.dumps({"frame": int(index), "calls": self.envelope_record})
+            )
 
         # Set the metadata
         metadata = np.asarray(self.exit_wave.header[index])

@@ -1474,6 +1474,24 @@ class Simulation(BaseModel):
         ),
     )
 
+    envelope_background: Optional[Literal["uniform", "local"]] = Field(
+        None,
+        description=(
+            "Give back the intensity the coherence envelopes take from the "
+            "wave, so each image keeps the electrons the aperture passes. The "
+            "envelopes E multiply the wave's spectrum, which removes intensity, "
+            "whereas the average over defocus and illumination angle they "
+            "approximate conserves it. uniform: a constant, sum |psi(q)|^2 "
+            "(|C0|^2 - |C|^2) / N^2 per image (C the CTF, C0 the CTF with no "
+            "envelopes), exact in the mean. local: a second image, "
+            "|IFFT(psi(q) C0 sqrt(1 - E^2))|^2, with the same mean but returned "
+            "where the scattering came from, so a molecule's own share stays "
+            "near it (one more FFT per image and energy bin; it keeps some fine "
+            "speckle between scattered waves the true average washes out). "
+            "None (the default) keeps the envelope-only image"
+        ),
+    )
+
     molecule_inelastic_ratio: Optional[Dict[Literal["protein", "nucleic"], float]] = (
         Field(
             None,
