@@ -117,3 +117,12 @@ def test_stated_spread_allowed_with_plasmon_only(tmp_path):
     landau = _with(config, inelastic_model="unfiltered")
     with pytest.raises(ValueError, match="defocus_spread_sigma"):
         _optics(tmp_path, landau, "landau", defocus_spread_sigma=62.7)
+
+
+def test_field_part():
+    from parakeet.simulate._optics import _field_part
+
+    a = np.arange(36).reshape(6, 6)
+    assert _field_part(a, 1).shape == (4, 4) and _field_part(a, 1)[0, 0] == 7
+    assert _field_part(a, 0) is not None and _field_part(a, 0).shape == (6, 6)
+    assert np.ndim(_field_part(0.5, 2)) == 0

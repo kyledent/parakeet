@@ -76,6 +76,14 @@ def needs_full_ctf(lens):
     return [k for k in FULL_CTF_ABERRATIONS if getattr(lens, k, 0)]
 
 
+def _field_part(a, margin):
+    """The detector field of a (ny + 2 margin, nx + 2 margin) array: the canvas less its margin"""
+    a = np.asarray(a)
+    if a.ndim < 2 or margin <= 0:
+        return a
+    return a[margin:-margin, margin:-margin]
+
+
 def zero_loss_record(mean_free_paths, path_maps, slit_width, zlp_fwhm, fraction):
     """
     What the zero-loss filter did to a frame of a sample with regions: its
@@ -445,6 +453,7 @@ class OpticsImageSimulator(object):
                 {
                     "n": b["n"],
                     "mean_weight": float(np.mean(w)),
+                    "field_mean_weight": float(np.mean(_field_part(w, margin))),
                     "loss_eV": float(loss),
                     "defocus_A": float(defocus_n),
                     "sigma_df_A": sigma_n,
@@ -462,6 +471,10 @@ class OpticsImageSimulator(object):
             "tau_mean": float(np.mean(tau)),
             "tau_min": float(np.min(tau)),
             "tau_max": float(np.max(tau)),
+            "field_tau_mean": float(np.mean(_field_part(tau, margin))),
+            "field_tau_min": float(np.min(_field_part(tau, margin))),
+            "field_tau_max": float(np.max(_field_part(tau, margin))),
+            "means": "tau_* and mean_weight over the canvas (field + margin); field_* over the detector field",
             "sigma_df_zero_loss_A": sigma_0,
             "molecules": mol_record,
             "bins": rows,
@@ -903,6 +916,9 @@ class OpticsImageSimulator(object):
             psi = psi * np.exp(-0.5 * tau_el).astype(psi.dtype)
             record["frame"] = int(index)
             record["mean_transmission"] = float(np.mean(np.exp(-tau_el)))
+            record["field_mean_transmission"] = float(
+                np.mean(_field_part(np.exp(-tau_el), margin))
+            )
             self.elastic_out_record = record
             logger.info("elastic_out: %s" % json.dumps(record))
 
