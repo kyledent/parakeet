@@ -929,7 +929,15 @@ class IceParameters(BaseModel):
     """
 
     m1: float = Field(0, description="The mean of gaussian 1")
-    m2: float = Field(1.0 / 2.88, description="The mean of gaussian 2")
+    m2: float = Field(
+        1.0 / 2.88,
+        description=(
+            "The mean of gaussian 2 (1/A), the ice's structure peak. The default, "
+            "1/2.88, is the peak of the room-temperature water the model was "
+            "fitted to; plunge-frozen vitreous ice has its first ring near "
+            "3.7 A (3.67 A by X-rays, 3.73-3.77 A by electrons), i.e. m2 = 1/3.7"
+        ),
+    )
     s1: float = Field(0.731, description="The standard deviation of gaussian 1")
     s2: float = Field(0.081, description="The standard deviation of gaussian 2")
     a1: float = Field(0.199, description="The amplitude of gaussian 1")
