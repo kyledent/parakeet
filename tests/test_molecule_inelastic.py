@@ -108,7 +108,7 @@ import parakeet.simulate  # noqa: E402
 from test_full_ctf import _optics  # noqa: E402
 
 
-def _exit_wave(tmp_path, mfp_mol, ratio=None):
+def _exit_wave(tmp_path, mfp_mol, ratio=None, elastic=False):
     n, px = 64, 1.0
     field = n * px
     rng = np.random.default_rng(3)
@@ -141,6 +141,7 @@ def _exit_wave(tmp_path, mfp_mol, ratio=None):
             "padding": 8,
             "molecule_inelastic_mfp_A": mfp_mol,
             "molecule_inelastic_ratio": ratio,
+            "molecule_elastic_out": elastic,
         },
         "multiprocessing": {"device": "cpu", "nproc": 1},
         "output": {"dtype": "float32"},
@@ -224,3 +225,30 @@ def test_ratio_matches_one_length_for_protein(tmp_path):
         tmp_path / "one", _with(config1, inelastic_model="zero_loss"), "len"
     )
     assert np.allclose(by_ratio, by_length, rtol=1e-6, atol=1e-7)
+
+
+def test_element_maps_count_the_atoms():
+    from parakeet.simulate.engine import molecule_element_maps
+
+    atoms = _Atoms(
+        atomic_number=[6, 6, 8],
+        x=[10.0, 11.0, 20.0],
+        y=[10.0, 10.0, 20.0],
+        z=[0.0] * 3,
+        volume=[1.0, 1.0, 1.0],
+    )
+    m = molecule_element_maps(atoms, 0.0, 0.0, 2.0, 0, (16, 16), sigma_A=2.0)
+    assert sorted(m) == [6, 8]
+    assert m[6].sum() * 4.0 == pytest.approx(2.0, rel=1e-5)
+    assert m[8].sum() * 4.0 == pytest.approx(1.0, rel=1e-5)
+
+
+def test_exit_wave_records_element_maps(tmp_path):
+    config, sample = _exit_wave(tmp_path, None, elastic=True)
+    ew = parakeet.io.open(str(tmp_path / "exit_wave.h5"))
+    c = parakeet.io.read_extra(ew, "molecule_atoms_Z6_per_A2", 0)
+    path = parakeet.io.read_extra(ew, "molecule_path_all_A", 0)
+    assert c is not None and path is not None
+    s = parakeet.sample.load(sample)
+    assert c.sum() == pytest.approx(60.0, rel=1e-5)  # 60 alanine CA atoms, 1 A pixels
+    assert path.sum() == pytest.approx(atom_volumes(s.get_atoms())[0].sum(), rel=1e-5)

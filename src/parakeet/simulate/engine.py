@@ -498,6 +498,39 @@ def molecule_path_map(
     return H.astype("float32")
 
 
+def molecule_element_maps(
+    atoms, shift_x, shift_y, pixel_size, first_pixel, shape, sigma_A=0.0
+):
+    """
+    Each element's projected areal density (atoms per A^2) over the map, with
+    the deposit and spread of molecule_path_map: {atomic number: map}
+
+    """
+    out = {}
+    if len(atoms.data) == 0:
+        return out
+    z = atoms.data["atomic_number"].to_numpy()
+    ny, nx = shape
+    x = atoms.data["x"].to_numpy(dtype="float64") + shift_x
+    y = atoms.data["y"].to_numpy(dtype="float64") + shift_y
+    x0 = first_pixel * pixel_size
+    for e in np.unique(z):
+        m = z == e
+        H, _, _ = np.histogram2d(
+            y[m],
+            x[m],
+            bins=(ny, nx),
+            range=((x0, x0 + ny * pixel_size), (x0, x0 + nx * pixel_size)),
+        )
+        H = H / pixel_size**2
+        if sigma_A > 0:
+            import scipy.ndimage
+
+            H = scipy.ndimage.gaussian_filter(H, sigma_A / pixel_size, mode="reflect")
+        out[int(e)] = H.astype("float32")
+    return out
+
+
 def set_solvent_volume(masker, atoms, simulation):
     """
     How molecules displace the GRF medium (simulation.solvent_displacement).

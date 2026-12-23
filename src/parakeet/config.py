@@ -1453,6 +1453,19 @@ class Simulation(BaseModel):
         ),
     )
 
+    molecule_elastic_out: bool = Field(
+        False,
+        description=(
+            "With elastic_out: the molecules' own elastic scattering the grid "
+            "cannot hold, lost outside the aperture (and with the halo, the "
+            "band returned), less that of the ice they displace. The exit wave "
+            "records each element's areal density and the molecules' projected "
+            "volume; without it elastic_out treats a molecule as the ice it "
+            "displaces, so a molecule loses nothing outside the aperture of its "
+            "own"
+        ),
+    )
+
     molecule_inelastic_ratio: Optional[Dict[Literal["protein", "nucleic"], float]] = (
         Field(
             None,

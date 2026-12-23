@@ -28,6 +28,7 @@ from parakeet.simulate.simulation import Simulation
 from parakeet.simulate.engine import (
     SimulationEngine,
     SOLVENT_VOLUME_SIGMA_A,
+    molecule_element_maps,
     molecule_path_map,
     nucleic_atoms,
     set_solvent_volume,
@@ -309,11 +310,33 @@ class ExitWaveImageSimulator(object):
         sigma_path = float(
             self.simulation.get("solvent_volume_sigma_A") or SOLVENT_VOLUME_SIGMA_A
         )
+        extras = {}
+        if self.simulation.get("molecule_elastic_out"):
+            # each element's areal density and the molecules' displaced path, for
+            # their elastic loss outside the aperture in the optics
+            extras["molecule_path_all_A"] = molecule_path_map(
+                atoms,
+                offset - origin[0],
+                offset - origin[1],
+                pixel_size,
+                padding,
+                image.shape,
+                sigma_A=sigma_path,
+            )
+            for z, density in molecule_element_maps(
+                atoms,
+                offset - origin[0],
+                offset - origin[1],
+                pixel_size,
+                padding,
+                image.shape,
+                sigma_A=sigma_path,
+            ).items():
+                extras["molecule_atoms_Z%d_per_A2" % z] = density
         if self.simulation.get("molecule_inelastic_ratio"):
             nucleic = (
                 nucleic_atoms(atoms) if len(atoms.data) else np.zeros(0, dtype=bool)
             )
-            extras = {}
             for name, sel in (("protein", ~nucleic), ("nucleic", nucleic)):
                 extras["molecule_path_%s_A" % name] = molecule_path_map(
                     atoms,
@@ -329,8 +352,7 @@ class ExitWaveImageSimulator(object):
                 "Molecule paths: %d protein/other and %d nucleic atoms"
                 % (int((~nucleic).sum()), int(nucleic.sum()))
             )
-            return (index, image, metadata, extras)
-        if self.simulation.get("molecule_inelastic_mfp_A"):
+        elif self.simulation.get("molecule_inelastic_mfp_A"):
             path = molecule_path_map(
                 atoms,
                 offset - origin[0],
@@ -343,7 +365,9 @@ class ExitWaveImageSimulator(object):
             logger.info(
                 "Molecule path: mean %.4g A, max %.4g A" % (path.mean(), path.max())
             )
-            return (index, image, metadata, {"molecule_path_A": path})
+            extras["molecule_path_A"] = path
+        if extras:
+            return (index, image, metadata, extras)
 
         # Compute the image scaled with Poisson noise
         return (index, image, metadata)

@@ -611,3 +611,65 @@ def test_without_a_table_the_optics_are_unchanged(monkeypatch):
     chord = 2 * np.sqrt(np.clip(R**2 - x[None, :] ** 2 - x[:, None] ** 2, 0, None))
     assert np.max(np.abs(tau - mu * chord)) < 1e-9
     assert sim._elastic_ratios == {}
+
+
+# -- the molecules' own elastic term (simulation.molecule_elastic_out) ----------
+
+
+def _with_molecule_maps(sim, maps):
+    shape = (NX + 2 * MARGIN, NX + 2 * MARGIN)
+    extras = {k: np.asarray(v, float).reshape((1,) + shape) for k, v in maps.items()}
+    sim.exit_wave = SimpleNamespace(handle={"entry": {"extras": extras}})
+    sim.simulation["molecule_elastic_out"] = True
+    return sim
+
+
+def test_a_molecule_made_of_water_changes_nothing(monkeypatch):
+    # atoms at water's own number density, over the volume they displace: their missing scattering is exactly the
+    # displaced ice's, so the term adds nothing
+    shape = (NX + 2 * MARGIN, NX + 2 * MARGIN)
+    path = np.zeros(shape)
+    path[30:40, 30:40] = 25.0
+    maps = {
+        "molecule_path_all_A": path,
+        "molecule_atoms_Z1_per_A2": path * WATER["H"],
+        "molecule_atoms_Z8_per_A2": path * WATER["O"],
+    }
+    base, _ = simulator(sphere_doc(), monkeypatch=monkeypatch).elastic_out(0, MARGIN)
+    sim = _with_molecule_maps(simulator(sphere_doc(), monkeypatch=monkeypatch), maps)
+    tau, record = sim.elastic_out(0, MARGIN)
+    assert np.allclose(tau, base, rtol=0, atol=1e-12)
+    assert abs(record["molecules"]["net_A2"]) < 1e-9
+    assert record["molecules"]["elements"] == ["H", "O"]
+
+
+def test_carbon_atoms_add_their_missing_cross_section(monkeypatch):
+    shape = (NX + 2 * MARGIN, NX + 2 * MARGIN)
+    path = np.zeros(shape)
+    path[20:30, 40:50] = 10.0
+    rho = np.zeros(shape)
+    rho[20:30, 40:50] = 0.02
+    maps = {"molecule_path_all_A": path, "molecule_atoms_Z6_per_A2": rho}
+    q_acc = 0.3
+    base, _ = simulator(
+        sphere_doc(), aperture=q_acc, monkeypatch=monkeypatch
+    ).elastic_out(0, MARGIN)
+    sim = _with_molecule_maps(
+        simulator(sphere_doc(), aperture=q_acc, monkeypatch=monkeypatch), maps
+    )
+    tau, record = sim.elastic_out(0, MARGIN)
+    c = sum(E.missing_cross_sections({"C": 1.0}, KV, DX, q_acc))
+    w = sum(E.missing_cross_sections(WATER, KV, DX, q_acc))
+    assert np.allclose(tau - base, rho * c - path * w, rtol=1e-12, atol=1e-15)
+    assert record["molecules"]["added_A2"] == pytest.approx(
+        float(rho.sum()) * DX * DX * c, rel=1e-12
+    )
+    assert "molecules" in sim._elastic_bands
+
+
+def test_the_maps_are_required(monkeypatch):
+    sim = simulator(sphere_doc(), monkeypatch=monkeypatch)
+    sim.exit_wave = SimpleNamespace(handle={"entry": {"extras": {}}})
+    sim.simulation["molecule_elastic_out"] = True
+    with pytest.raises(RuntimeError, match="molecule maps"):
+        sim.elastic_out(0, MARGIN)

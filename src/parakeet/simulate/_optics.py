@@ -661,9 +661,80 @@ class OpticsImageSimulator(object):
                 "single kinematic scattering; losses multiply",
             ],
         }
+        if self.simulation.get("molecule_elastic_out"):
+            tau, record["molecules"] = self._molecule_elastic_out(
+                index, tau, bands, densities, energy, detector, q_acc, settings
+            )
         self._elastic_bands = bands
         self._elastic_ratios = {k: v for k, v in ratios.items() if v is not None}
         return tau, record
+
+    def _molecule_elastic_out(
+        self, index, tau, bands, densities, energy, detector, q_acc, settings
+    ):
+        """
+        The molecules' part of elastic_out: each element's areal density (from
+        the exit wave) times its missing cross-sections, less the displaced
+        ice's (the molecules' projected volume times water's), added to tau; the
+        band goes to the halo as a "molecules" material with their mean
+        composition, and the displaced ice's band is taken off water's
+
+        """
+        import gemmi
+        import parakeet.elastic
+
+        shape = tau.shape
+        path = parakeet.io.read_extra(self.exit_wave, "molecule_path_all_A", index)
+        if path is None:
+            raise RuntimeError(
+                "simulation.molecule_elastic_out is set but the exit wave holds no "
+                "molecule maps: simulate the exit wave with it set (as .h5)"
+            )
+        if path.shape != shape:
+            raise RuntimeError(
+                "molecule maps %s do not match the exit wave %s" % (path.shape, shape)
+            )
+        handle = self.exit_wave.handle["entry"]["extras"]
+        names = sorted(k for k in handle.keys() if k.startswith("molecule_atoms_Z"))
+        band = np.zeros(shape)
+        added = np.zeros(shape)
+        per_element = {}
+        counts = {}
+        for name in names:
+            z = int(name[len("molecule_atoms_Z") : -len("_per_A2")])
+            sym = gemmi.Element(z).name
+            rho = parakeet.io.read_extra(self.exit_wave, name, index)
+            mu_lost, mu_band = parakeet.elastic.missing_cross_sections(
+                {sym: 1.0}, energy, detector.pixel_size, q_acc, settings["model"]
+            )
+            added += rho * (mu_lost + mu_band)
+            band += rho * mu_band
+            counts[sym] = float(rho.sum())
+            per_element[sym] = {"sigma_lost_A2": mu_lost, "sigma_band_A2": mu_band}
+        w_lost, w_band = parakeet.elastic.missing_cross_sections(
+            densities["water"], energy, detector.pixel_size, q_acc, settings["model"]
+        )
+        displaced = path * (w_lost + w_band)
+        tau = tau + added - displaced
+        if "water" in bands:
+            wb, n_w = bands["water"]
+            bands["water"] = (wb - path * w_band, n_w)
+        total_volume = float(path.sum())
+        if total_volume > 0 and counts:
+            composition = {k: v / total_volume for k, v in counts.items()}
+            bands["molecules"] = (band, composition)
+        px2 = detector.pixel_size**2
+        return tau, {
+            "per_element": per_element,
+            "elements": sorted(counts),
+            "added_A2": float(added.sum() * px2),
+            "displaced_ice_A2": float(displaced.sum() * px2),
+            "net_A2": float((added - displaced).sum() * px2),
+            "approximations": [
+                "independent atoms beyond what the grid draws, as for the materials",
+                "the molecules' band returns with their mean composition's rings",
+            ],
+        }
 
     def elastic_halo(self, index, intensity, tau, electron_fraction, defocus):
         """
