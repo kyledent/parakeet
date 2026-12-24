@@ -8,6 +8,7 @@
 # This code is distributed under the GPLv3 license, a copy of
 # which is included in the root directory of this package.
 #
+import math
 import copy
 import logging
 import os
@@ -922,6 +923,21 @@ class SpectrumTable(BaseModel):
         return self
 
 
+# The engine's variance per molecule of water (python-multem, when v0 is unset)
+WATER_VARIANCE_CONSTANT = 10195.82
+
+# A vitreous ring's peak over the broad term's, from the X-ray structure factor
+# of low-density amorphous ice
+RING_PEAK_OVER_BROAD = 8.9
+
+
+def _ring_moment(m, s):
+    """int_0^inf q exp(-(q - m)^2 / (2 s^2)) dq, the 2-D weight of a ring"""
+    return s * s * math.exp(-0.5 * m * m / (s * s)) + m * s * math.sqrt(
+        0.5 * math.pi
+    ) * (1 + math.erf(m / (s * math.sqrt(2.0))))
+
+
 class IceParameters(BaseModel):
     """
     A model to describe the ice parameters
@@ -998,8 +1014,13 @@ class IceParameters(BaseModel):
             "vitreous sets the structure peak to plunge-frozen ice's as seen in "
             "images: m2 = 1/3.6 and s2 = 0.027 (1/A), fitted to the circular "
             "averages of McMullan, Vinothkumar & Henderson 2015, Ultramicroscopy "
-            "158:26, Fig. 4. An m2 or s2 given with it must agree. None (the "
-            "default) keeps m2 and s2 as given"
+            "158:26, Fig. 4. Its peak is 8.9 times the broad term's, a2 = 8.9 "
+            "a1, from the X-ray structure factor of low-density amorphous ice "
+            "(Mariedahl et al. 2018, J Phys Chem B 122:7616). The variance per "
+            "molecule is set with it, in proportion to the spectrum's total, so "
+            "the broad term (the flat level) stays where the default has it. "
+            "An m2, s2, a2 or variance_constant given with it must agree. None "
+            "(the default) keeps them as given"
         ),
     )
 
@@ -1007,20 +1028,44 @@ class IceParameters(BaseModel):
     def _apply_ring(self):
         if self.ring is None:
             return self
-        ring = {"m2": 1.0 / 3.6, "s2": 0.027}
-        for name, value in ring.items():
-            given = getattr(self, name)
-            if name in self.model_fields_set and abs(given - value) > 1e-12:
-                raise ValueError(
-                    f"ice parameters: ring {self.ring} sets {name} = {value:.6g}, "
-                    f"not {given:.6g}"
-                )
-            setattr(self, name, value)
         if self.preset is not None or self.spectrum_table is not None:
             raise ValueError(
                 "ice parameters: a ring shapes the two Gaussians, which a "
                 "tabulated spectrum replaces; give one or the other"
             )
+        m2, s2 = 1.0 / 3.6, 0.027
+        a2 = RING_PEAK_OVER_BROAD * self.a1
+        # The engine fixes each slice's variance at the variance per molecule,
+        # shared between the terms by their 2-D weights (a times the moment of
+        # its Gaussian); scale it with the total so the broad term keeps its
+        # level
+        default = IceParameters.model_fields
+
+        def total(a1, m1, s1, a2, m2, s2):
+            return a1 * _ring_moment(m1, s1) + a2 * _ring_moment(m2, s2)
+
+        before = total(
+            *(default[k].default for k in ("a1", "m1", "s1", "a2", "m2", "s2"))
+        )
+        after = total(self.a1, self.m1, self.s1, a2, m2, s2)
+        ring = {
+            "m2": m2,
+            "s2": s2,
+            "a2": a2,
+            "variance_constant": WATER_VARIANCE_CONSTANT * after / before,
+        }
+        for name, value in ring.items():
+            given = getattr(self, name)
+            if (
+                name in self.model_fields_set
+                and given is not None
+                and abs(given - value) > 1e-9 * abs(value)
+            ):
+                raise ValueError(
+                    f"ice parameters: ring {self.ring} sets {name} = {value:.6g}, "
+                    f"not {given:.6g}"
+                )
+            setattr(self, name, value)
         return self
 
     @model_validator(mode="after")
