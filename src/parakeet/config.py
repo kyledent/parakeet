@@ -935,7 +935,8 @@ class IceParameters(BaseModel):
             "The mean of gaussian 2 (1/A), the ice's structure peak. The default, "
             "1/2.88, is the peak of the room-temperature water the model was "
             "fitted to; plunge-frozen vitreous ice has its first ring near "
-            "3.7 A (3.67 A by X-rays, 3.73-3.77 A by electrons), i.e. m2 = 1/3.7"
+            "3.7 A (3.67 A by X-rays, 3.73-3.77 A by electrons). ring: vitreous "
+            "sets the ring measured in images"
         ),
     )
     s1: float = Field(0.731, description="The standard deviation of gaussian 1")
@@ -990,6 +991,37 @@ class IceParameters(BaseModel):
             "default) keeps the two Gaussians"
         ),
     )
+
+    ring: Optional[Literal["vitreous"]] = Field(
+        None,
+        description=(
+            "vitreous sets the structure peak to plunge-frozen ice's as seen in "
+            "images: m2 = 1/3.6 and s2 = 0.027 (1/A), fitted to the circular "
+            "averages of McMullan, Vinothkumar & Henderson 2015, Ultramicroscopy "
+            "158:26, Fig. 4. An m2 or s2 given with it must agree. None (the "
+            "default) keeps m2 and s2 as given"
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _apply_ring(self):
+        if self.ring is None:
+            return self
+        ring = {"m2": 1.0 / 3.6, "s2": 0.027}
+        for name, value in ring.items():
+            given = getattr(self, name)
+            if name in self.model_fields_set and abs(given - value) > 1e-12:
+                raise ValueError(
+                    f"ice parameters: ring {self.ring} sets {name} = {value:.6g}, "
+                    f"not {given:.6g}"
+                )
+            setattr(self, name, value)
+        if self.preset is not None or self.spectrum_table is not None:
+            raise ValueError(
+                "ice parameters: a ring shapes the two Gaussians, which a "
+                "tabulated spectrum replaces; give one or the other"
+            )
+        return self
 
     @model_validator(mode="after")
     def _apply_preset(self):
